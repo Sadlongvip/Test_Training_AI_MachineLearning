@@ -1,0 +1,865 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hệ thống Quan sát Dữ liệu Bệnh nhân</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-2: #273449;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --crit: #ef4444;
+      --hr-color: #22c55e;
+      --spo2-color: #38bdf8;
+      --sys-color: #f43f5e;
+      --dia-color: #fb923c;
+      --temp-color: #eab308;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 16px;
+    }
+
+    .container { max-width: 1400px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+
+    /* Header */
+    header {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .title-group h1 { font-size: 1.25rem; font-weight: 700; display: flex; align-items: center; gap: 10px; }
+    .live-dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: var(--ok); display: inline-block;
+      box-shadow: 0 0 8px var(--ok);
+      animation: blink 1.2s infinite;
+    }
+    .live-dot.paused { background: var(--muted); box-shadow: none; animation: none; }
+    @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+    .subtitle { font-size: 0.85rem; color: var(--muted); margin-top: 2px; }
+
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    select, input, button {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 0.875rem;
+      outline: none;
+    }
+    select:focus, input:focus { border-color: #38bdf8; }
+    button { cursor: pointer; font-weight: 600; transition: 0.15s; }
+    button:hover { filter: brightness(1.15); }
+    .btn-primary { background: #0284c7; border-color: #0284c7; }
+    .btn-danger { background: #dc2626; border-color: #dc2626; }
+    .btn-warn { background: #d97706; border-color: #d97706; }
+    .btn-ok { background: #16a34a; border-color: #16a34a; }
+
+    /* Patient banner */
+    .patient-bar {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .patient-meta { display: flex; flex-wrap: wrap; gap: 20px; font-size: 0.9rem; }
+    .patient-meta span strong { color: var(--muted); font-weight: 500; margin-right: 4px; }
+    .status-pill {
+      padding: 4px 12px; border-radius: 999px; font-size: 0.85rem; font-weight: 700;
+    }
+    .status-normal { background: rgba(34, 197, 94, 0.15); color: var(--ok); border: 1px solid var(--ok); }
+    .status-warning { background: rgba(245, 158, 11, 0.15); color: var(--warn); border: 1px solid var(--warn); }
+    .status-critical {
+      background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid var(--crit);
+      animation: pulseAlert 1s infinite;
+    }
+    @keyframes pulseAlert { 0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.4); } 50% { box-shadow: 0 0 12px 2px rgba(239, 68, 68, 0.6); } }
+
+    /* Vital Cards Grid */
+    .vitals-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 14px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--ok);
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+      transition: border-color 0.2s;
+    }
+    .card.warning { border-left-color: var(--warn); }
+    .card.critical { border-left-color: var(--crit); background: linear-gradient(180deg, rgba(239,68,68,0.08), var(--surface)); }
+
+    .card-header { display: flex; justify-content: space-between; align-items: center; }
+    .card-title { font-size: 0.9rem; font-weight: 600; color: var(--muted); }
+    .badge { font-size: 0.75rem; padding: 2px 8px; border-radius: 6px; font-weight: 600; }
+    .badge-ok { background: rgba(34,197,94,0.15); color: var(--ok); }
+    .badge-warn { background: rgba(245,158,11,0.15); color: var(--warn); }
+    .badge-crit { background: rgba(239,68,68,0.2); color: #f87171; }
+
+    .card-value { font-size: 2.3rem; font-weight: 800; letter-spacing: -0.5px; display: flex; align-items: baseline; gap: 6px; }
+    .card-unit { font-size: 0.95rem; font-weight: 500; color: var(--muted); }
+    .card-footer { display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--muted); }
+
+    /* Main Workspace: Chart + Side panel */
+    .workspace {
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      gap: 16px;
+    }
+    @media (max-width: 1024px) { .workspace { grid-template-columns: 1fr; } }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .panel-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+    .panel-header h2 { font-size: 1rem; font-weight: 700; }
+
+    .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 0.8rem; }
+    .legend-item { display: flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
+    .legend-item.inactive { opacity: 0.35; text-decoration: line-through; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+
+    .chart-wrapper { position: relative; width: 100%; height: 380px; }
+    canvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
+    .tooltip {
+      position: absolute;
+      pointer-events: none;
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 0.78rem;
+      display: none;
+      z-index: 10;
+      min-width: 170px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+    }
+
+    /* Alert log & Manual form */
+    .alert-list {
+      max-height: 220px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .alert-item {
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      background: var(--surface-2);
+      border-left: 3px solid var(--warn);
+    }
+    .alert-item.crit { border-left-color: var(--crit); background: rgba(239, 68, 68, 0.1); }
+    .alert-time { font-size: 0.72rem; color: var(--muted); }
+
+    .manual-form {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .form-group { display: flex; flex-direction: column; gap: 4px; }
+    .form-group label { font-size: 0.75rem; color: var(--muted); }
+    .form-group input { width: 100%; padding: 6px 8px; }
+    .manual-form .full { grid-column: span 2; }
+
+    /* History Table */
+    .table-wrap { overflow-x: auto; max-height: 250px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; position: sticky; top: 0; background: var(--surface); }
+    tr:hover td { background: rgba(255,255,255,0.03); }
+  </style>
+</head>
+<body>
+<div class="container">
+
+  <!-- Header -->
+  <header>
+    <div class="title-group">
+      <h1><span id="liveDot" class="live-dot"></span> Hệ thống Giám sát Dữ liệu Bệnh nhân</h1>
+      <div class="subtitle">Theo dõi thời gian thực: Nhịp tim • SpO2 • Huyết áp Tâm thu / Tâm trương • Nhiệt độ cơ thể</div>
+    </div>
+    <div class="controls">
+      <select id="patientSelect" title="Chọn bệnh nhân"></select>
+      <button id="toggleSimBtn" class="btn-primary">⏸ Tạm dừng</button>
+      <button id="soundBtn" title="Bật/tắt âm thanh cảnh báo">🔇 Âm thanh: Tắt</button>
+      <button id="simulateAbnormalBtn" class="btn-warn">⚠ Giả lập bất thường</button>
+      <button id="exportCsvBtn" class="btn-ok">⬇ Xuất CSV</button>
+    </div>
+  </header>
+
+  <!-- Patient Info Banner -->
+  <section class="patient-bar">
+    <div class="patient-meta" id="patientMeta"></div>
+    <div id="overallStatus" class="status-pill status-normal">Trạng thái: Ổn định</div>
+  </section>
+
+  <!-- 4/5 Vital Cards -->
+  <section class="vitals-grid">
+    <!-- Heart Rate -->
+    <div class="card" id="card-hr">
+      <div class="card-header">
+        <span class="card-title">❤️ NHỊP TIM (HR)</span>
+        <span class="badge badge-ok" id="badge-hr">Bình thường</span>
+      </div>
+      <div class="card-value" style="color: var(--hr-color)">
+        <span id="val-hr">--</span><span class="card-unit">lần/phút (bpm)</span>
+      </div>
+      <div class="card-footer">
+        <span>Ngưỡng chuẩn: 60 – 100 bpm</span>
+        <span id="trend-hr">→ Ổn định</span>
+      </div>
+    </div>
+
+    <!-- SpO2 -->
+    <div class="card" id="card-spo2">
+      <div class="card-header">
+        <span class="card-title">🫁 NỒNG ĐỘ OXY (SpO2)</span>
+        <span class="badge badge-ok" id="badge-spo2">Bình thường</span>
+      </div>
+      <div class="card-value" style="color: var(--spo2-color)">
+        <span id="val-spo2">--</span><span class="card-unit">%</span>
+      </div>
+      <div class="card-footer">
+        <span>Ngưỡng chuẩn: 95 – 100%</span>
+        <span id="trend-spo2">→ Ổn định</span>
+      </div>
+    </div>
+
+    <!-- Blood Pressure -->
+    <div class="card" id="card-bp">
+      <div class="card-header">
+        <span class="card-title">🩺 HUYẾT ÁP (Tâm thu / Tâm trương)</span>
+        <span class="badge badge-ok" id="badge-bp">Bình thường</span>
+      </div>
+      <div class="card-value">
+        <span id="val-sys" style="color: var(--sys-color)">--</span>
+        <span style="color: var(--muted); font-size: 1.5rem">/</span>
+        <span id="val-dia" style="color: var(--dia-color)">--</span>
+        <span class="card-unit">mmHg</span>
+      </div>
+      <div class="card-footer">
+        <span>Chuẩn: 90–129 / 60–84</span>
+        <span id="val-map">MAP: -- mmHg</span>
+      </div>
+    </div>
+
+    <!-- Body Temperature -->
+    <div class="card" id="card-temp">
+      <div class="card-header">
+        <span class="card-title">🌡️ NHIỆT ĐỘ CƠ THỂ</span>
+        <span class="badge badge-ok" id="badge-temp">Bình thường</span>
+      </div>
+      <div class="card-value" style="color: var(--temp-color)">
+        <span id="val-temp">--</span><span class="card-unit">°C</span>
+      </div>
+      <div class="card-footer">
+        <span>Ngưỡng chuẩn: 36.1 – 37.2 °C</span>
+        <span id="trend-temp">→ Ổn định</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Chart & Controls -->
+  <section class="workspace">
+    <div class="panel">
+      <div class="panel-header">
+        <h2>📈 Biểu đồ diễn biến sinh hiệu</h2>
+        <div class="legend" id="chartLegend">
+          <span class="legend-item" data-key="hr"><i class="dot" style="background:var(--hr-color)"></i>Nhịp tim</span>
+          <span class="legend-item" data-key="spo2"><i class="dot" style="background:var(--spo2-color)"></i>SpO2</span>
+          <span class="legend-item" data-key="sys"><i class="dot" style="background:var(--sys-color)"></i>HA Tâm thu</span>
+          <span class="legend-item" data-key="dia"><i class="dot" style="background:var(--dia-color)"></i>HA Tâm trương</span>
+          <span class="legend-item" data-key="temp"><i class="dot" style="background:var(--temp-color)"></i>Nhiệt độ</span>
+        </div>
+      </div>
+      <div class="chart-wrapper">
+        <canvas id="vitalChart"></canvas>
+        <div id="chartTooltip" class="tooltip"></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <h2>🔔 Nhật ký cảnh báo</h2>
+        <button id="clearAlertsBtn" style="padding:4px 8px; font-size:0.75rem;">Xóa log</button>
+      </div>
+      <div class="alert-list" id="alertList">
+        <div style="color: var(--muted); font-size: 0.85rem;">Chưa có cảnh báo nào.</div>
+      </div>
+
+      <hr style="border: none; border-top: 1px solid var(--border); margin: 4px 0;">
+
+      <div class="panel-header">
+        <h2>📝 Nhập dữ liệu đo thủ công</h2>
+      </div>
+      <form id="manualForm" class="manual-form">
+        <div class="form-group">
+          <label>Nhịp tim (bpm)</label>
+          <input type="number" id="inHr" min="20" max="240" step="1" required placeholder="VD: 75">
+        </div>
+        <div class="form-group">
+          <label>SpO2 (%)</label>
+          <input type="number" id="inSpo2" min="50" max="100" step="1" required placeholder="VD: 98">
+        </div>
+        <div class="form-group">
+          <label>HA Tâm thu (mmHg)</label>
+          <input type="number" id="inSys" min="40" max="260" step="1" required placeholder="VD: 118">
+        </div>
+        <div class="form-group">
+          <label>HA Tâm trương (mmHg)</label>
+          <input type="number" id="inDia" min="20" max="160" step="1" required placeholder="VD: 76">
+        </div>
+        <div class="form-group full">
+          <label>Nhiệt độ cơ thể (°C)</label>
+          <input type="number" id="inTemp" min="32" max="43" step="0.1" required placeholder="VD: 36.8">
+        </div>
+        <button type="submit" class="btn-primary full">Cập nhật chỉ số bệnh nhân</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Data History Table -->
+  <section class="panel">
+    <div class="panel-header">
+      <h2>📋 Bảng lịch sử đo gần nhất</h2>
+      <span style="font-size: 0.8rem; color: var(--muted);">Lưu tối đa 60 mốc thời gian gần nhất cho mỗi bệnh nhân</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Thời gian</th>
+            <th>Nhịp tim (bpm)</th>
+            <th>SpO2 (%)</th>
+            <th>HA Tâm thu (mmHg)</th>
+            <th>HA Tâm trương (mmHg)</th>
+            <th>Nhiệt độ (°C)</th>
+            <th>Đánh giá chung</th>
+          </tr>
+        </thead>
+        <tbody id="historyTableBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+</div>
+
+<script>
+  // ==========================================
+  // 1. DỮ LIỆU KHỞI TẠO BỆNH NHÂN
+  // ==========================================
+  const patients = [
+    {
+      id: "BN-001", name: "Nguyễn Văn An", age: 58, gender: "Nam", room: "Phòng ICU-01",
+      diagnosis: "Theo dõi hậu phẫu tim mạch",
+      current: { hr: 76, spo2: 98, sys: 120, dia: 78, temp: 36.7 },
+      history: [], alerts: []
+    },
+    {
+      id: "BN-002", name: "Trần Thị Bình", age: 42, gender: "Nữ", room: "Phòng Nội-204",
+      diagnosis: "Viêm phổi cộng đồng",
+      current: { hr: 94, spo2: 94, sys: 115, dia: 74, temp: 37.8 },
+      history: [], alerts: []
+    },
+    {
+      id: "BN-003", name: "Lê Minh Cường", age: 67, gender: "Nam", room: "Phòng Hồi sức-03",
+      diagnosis: "Tăng huyết áp kịch phát",
+      current: { hr: 88, spo2: 97, sys: 142, dia: 92, temp: 36.9 },
+      history: [], alerts: []
+    }
+  ];
+
+  let activePatientId = patients[0].id;
+  let isRunning = true;
+  let soundEnabled = false;
+  let audioCtx = null;
+
+  const seriesConfig = {
+    hr:   { label: "Nhịp tim", color: "#22c55e", visible: true },
+    spo2: { label: "SpO2", color: "#38bdf8", visible: true },
+    sys:  { label: "HA Tâm thu", color: "#f43f5e", visible: true },
+    dia:  { label: "HA Tâm trương", color: "#fb923c", visible: true },
+    temp: { label: "Nhiệt độ", color: "#eab308", visible: true }
+  };
+
+  // ==========================================
+  // 2. HÀM ĐÁNH GIÁ NGƯỠNG Y KHOA
+  // ==========================================
+  function evaluateVitals(v) {
+    const status = {
+      hr:   (v.hr < 50 || v.hr > 120) ? "critical" : (v.hr < 60 || v.hr > 100) ? "warning" : "normal",
+      spo2: (v.spo2 < 90) ? "critical" : (v.spo2 < 95) ? "warning" : "normal",
+      sys:  (v.sys < 85 || v.sys >= 140) ? "critical" : (v.sys < 90 || v.sys >= 130) ? "warning" : "normal",
+      dia:  (v.dia < 55 || v.dia >= 90) ? "critical" : (v.dia < 60 || v.dia >= 85) ? "warning" : "normal",
+      temp: (v.temp < 35.5 || v.temp >= 38.5) ? "critical" : (v.temp < 36.1 || v.temp > 37.2) ? "warning" : "normal"
+    };
+
+    // Huyết áp gộp theo mức nặng nhất giữa tâm thu và tâm trương
+    const rank = { normal: 0, warning: 1, critical: 2 };
+    const bpRank = Math.max(rank[status.sys], rank[status.dia]);
+    status.bp = bpRank === 2 ? "critical" : bpRank === 1 ? "warning" : "normal";
+
+    const maxRank = Math.max(rank[status.hr], rank[status.spo2], bpRank, rank[status.temp]);
+    status.overall = maxRank === 2 ? "critical" : maxRank === 1 ? "warning" : "normal";
+    return status;
+  }
+
+  function statusText(level) {
+    if (level === "critical") return "Nguy kịch";
+    if (level === "warning") return "Cần theo dõi";
+    return "Bình thường";
+  }
+
+  // Âm thanh cảnh báo bằng Web Audio API
+  function playBeep(isCritical) {
+    if (!soundEnabled) return;
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = isCritical ? "sawtooth" : "sine";
+      osc.frequency.value = isCritical ? 880 : 520;
+      gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.25);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.25);
+    } catch (e) {}
+  }
+
+  // ==========================================
+  // 3. CẬP NHẬT DỮ LIỆU & GHI LOG CẢNH BÁO
+  // ==========================================
+  function getTimeLabel() {
+    const now = new Date();
+    return now.toLocaleTimeString("vi-VN", { hour12: false });
+  }
+
+  function pushReading(patient, reading) {
+    const time = getTimeLabel();
+    const entry = { time, ...reading };
+    patient.current = { ...reading };
+    patient.history.push(entry);
+    if (patient.history.length > 60) patient.history.shift();
+
+    const evalRes = evaluateVitals(reading);
+    const msgs = [];
+    if (evalRes.hr !== "normal") msgs.push(`Nhịp tim bất thường: ${reading.hr} bpm`);
+    if (evalRes.spo2 !== "normal") msgs.push(`SpO2 thấp: ${reading.spo2}%`);
+    if (evalRes.bp !== "normal") msgs.push(`Huyết áp bất thường: ${reading.sys}/${reading.dia} mmHg`);
+    if (evalRes.temp !== "normal") msgs.push(`Nhiệt độ bất thường: ${reading.temp}°C`);
+
+    if (msgs.length > 0) {
+      patient.alerts.unshift({
+        time,
+        level: evalRes.overall,
+        message: msgs.join(" | ")
+      });
+      if (patient.alerts.length > 40) patient.alerts.pop();
+      if (patient.id === activePatientId) playBeep(evalRes.overall === "critical");
+    }
+  }
+
+  // Sinh dữ liệu giả lập tự nhiên (Random Walk có hồi quy về mức nền)
+  function stepSimulation() {
+    patients.forEach(p => {
+      const c = p.current;
+      const clamp = (val, min, max) => Math.min(max, Math.max(min, val));
+      const next = {
+        hr:   Math.round(clamp(c.hr + (Math.random() - 0.5) * 4, 40, 160)),
+        spo2: Math.round(clamp(c.spo2 + (Math.random() - 0.48) * 1.5, 82, 100)),
+        sys:  Math.round(clamp(c.sys + (Math.random() - 0.5) * 5, 70, 190)),
+        dia:  Math.round(clamp(c.dia + (Math.random() - 0.5) * 3, 45, 120)),
+        temp: Number(clamp(c.temp + (Math.random() - 0.5) * 0.14, 35.0, 40.5).toFixed(1))
+      };
+      // Đảm bảo tâm thu luôn lớn hơn tâm trương ít nhất 20 mmHg
+      if (next.sys <= next.dia + 20) next.sys = next.dia + 22;
+      pushReading(p, next);
+    });
+    renderAll();
+  }
+
+  // Khởi tạo sẵn 15 điểm lịch sử ban đầu để biểu đồ đẹp ngay khi mở
+  patients.forEach(p => {
+    for (let i = 0; i < 15; i++) {
+      const c = p.current;
+      pushReading(p, {
+        hr: Math.round(c.hr + (Math.random() - 0.5) * 3),
+        spo2: Math.min(100, Math.round(c.spo2 + (Math.random() - 0.5) * 1)),
+        sys: Math.round(c.sys + (Math.random() - 0.5) * 4),
+        dia: Math.round(c.dia + (Math.random() - 0.5) * 2),
+        temp: Number((c.temp + (Math.random() - 0.5) * 0.1).toFixed(1))
+      });
+    }
+  });
+
+  // ==========================================
+  // 4. HIỂN THỊ GIAO DIỆN (UI RENDER)
+  // ==========================================
+  function getActivePatient() {
+    return patients.find(p => p.id === activePatientId);
+  }
+
+  function applyCardStyle(cardId, badgeId, level) {
+    const card = document.getElementById(cardId);
+    const badge = document.getElementById(badgeId);
+    card.className = "card" + (level !== "normal" ? " " + level : "");
+    badge.className = "badge " + (level === "critical" ? "badge-crit" : level === "warning" ? "badge-warn" : "badge-ok");
+    badge.textContent = statusText(level);
+  }
+
+  function getTrend(history, key) {
+    if (history.length < 2) return "→ Ổn định";
+    const diff = history[history.length - 1][key] - history[history.length - 2][key];
+    if (Math.abs(diff) < 0.05) return "→ Ổn định";
+    return diff > 0 ? `↑ Tăng (+${Number(diff.toFixed(1))})` : `↓ Giảm (${Number(diff.toFixed(1))})`;
+  }
+
+  function renderAll() {
+    const p = getActivePatient();
+    const v = p.current;
+    const evalRes = evaluateVitals(v);
+
+    // Patient metadata
+    document.getElementById("patientMeta").innerHTML = `
+      <span><strong>Mã BN:</strong>${p.id}</span>
+      <span><strong>Họ tên:</strong>${p.name} (${p.age} tuổi - ${p.gender})</span>
+      <span><strong>Vị trí:</strong>${p.room}</span>
+      <span><strong>Chẩn đoán:</strong>${p.diagnosis}</span>
+    `;
+
+    const overallEl = document.getElementById("overallStatus");
+    overallEl.className = "status-pill status-" + evalRes.overall;
+    overallEl.textContent = "Tình trạng: " + (
+      evalRes.overall === "critical" ? "NGUY KỊCH - CẦN XỬ LÝ NGAY" :
+      evalRes.overall === "warning" ? "CẦN THEO DÕI" : "ỔN ĐỊNH"
+    );
+
+    // Cards
+    document.getElementById("val-hr").textContent = v.hr;
+    document.getElementById("trend-hr").textContent = getTrend(p.history, "hr");
+    applyCardStyle("card-hr", "badge-hr", evalRes.hr);
+
+    document.getElementById("val-spo2").textContent = v.spo2;
+    document.getElementById("trend-spo2").textContent = getTrend(p.history, "spo2");
+    applyCardStyle("card-spo2", "badge-spo2", evalRes.spo2);
+
+    document.getElementById("val-sys").textContent = v.sys;
+    document.getElementById("val-dia").textContent = v.dia;
+    const map = Math.round((v.sys + 2 * v.dia) / 3);
+    document.getElementById("val-map").textContent = `MAP: ${map} mmHg`;
+    applyCardStyle("card-bp", "badge-bp", evalRes.bp);
+
+    document.getElementById("val-temp").textContent = v.temp.toFixed(1);
+    document.getElementById("trend-temp").textContent = getTrend(p.history, "temp");
+    applyCardStyle("card-temp", "badge-temp", evalRes.temp);
+
+    // Alerts
+    const alertList = document.getElementById("alertList");
+    if (p.alerts.length === 0) {
+      alertList.innerHTML = `<div style="color: var(--muted); font-size: 0.85rem;">Chưa có cảnh báo nào.</div>`;
+    } else {
+      alertList.innerHTML = p.alerts.map(a => `
+        <div class="alert-item ${a.level === 'critical' ? 'crit' : ''}">
+          <div class="alert-time">${a.time} • <strong>${statusText(a.level)}</strong></div>
+          <div>${a.message}</div>
+        </div>
+      `).join("");
+    }
+
+    // History table (newest first)
+    const tbody = document.getElementById("historyTableBody");
+    tbody.innerHTML = [...p.history].reverse().slice(0, 20).map(row => {
+      const st = evaluateVitals(row);
+      const badgeCls = st.overall === "critical" ? "badge-crit" : st.overall === "warning" ? "badge-warn" : "badge-ok";
+      return `
+        <tr>
+          <td>${row.time}</td>
+          <td>${row.hr}</td>
+          <td>${row.spo2}%</td>
+          <td>${row.sys}</td>
+          <td>${row.dia}</td>
+          <td>${row.temp.toFixed(1)}</td>
+          <td><span class="badge ${badgeCls}">${statusText(st.overall)}</span></td>
+        </tr>
+      `;
+    }).join("");
+
+    drawChart();
+  }
+
+  // ==========================================
+  // 5. VẼ BIỂU ĐỒ CANVAS 2 TẦNG + TOOLTIP
+  // ==========================================
+  const canvas = document.getElementById("vitalChart");
+  const ctx = canvas.getContext("2d");
+  const tooltip = document.getElementById("chartTooltip");
+  let hoverIndex = -1;
+
+  function drawChart() {
+    const p = getActivePatient();
+    const data = p.history;
+    const rect = canvas.parentElement.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = rect.width * dpr;
+    canvas.height = rect.height * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const w = rect.width;
+    const h = rect.height;
+    ctx.clearRect(0, 0, w, h);
+
+    if (data.length === 0) return;
+
+    const padLeft = 42, padRight = 16, padTop = 14, padBottom = 24;
+    const chartW = w - padLeft - padRight;
+
+    // Chia 2 panel: Panel trên (HR, SpO2, Sys, Dia) & Panel dưới (Temp)
+    const p1Top = padTop, p1H = (h - padTop - padBottom) * 0.65;
+    const gap = 26;
+    const p2Top = p1Top + p1H + gap, p2H = (h - padTop - padBottom) * 0.35 - gap;
+
+    // Helper mapping X
+    const stepX = data.length > 1 ? chartW / (data.length - 1) : chartW;
+    const getX = i => padLeft + i * stepX;
+
+    // Draw grid Panel 1 (40 to 180)
+    const min1 = 40, max1 = 180;
+    const getY1 = val => p1Top + p1H - ((val - min1) / (max1 - min1)) * p1H;
+
+    ctx.strokeStyle = "#334155";
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "11px sans-serif";
+    ctx.lineWidth = 1;
+
+    [40, 80, 120, 160].forEach(val => {
+      const y = getY1(val);
+      ctx.beginPath(); ctx.moveTo(padLeft, y); ctx.lineTo(w - padRight, y); ctx.stroke();
+      ctx.fillText(val, 8, y + 4);
+    });
+
+    // Draw grid Panel 2 (35 to 41 °C)
+    const min2 = 35, max2 = 41;
+    const getY2 = val => p2Top + p2H - ((val - min2) / (max2 - min2)) * p2H;
+
+    [35, 37, 39, 41].forEach(val => {
+      const y = getY2(val);
+      ctx.beginPath(); ctx.moveTo(padLeft, y); ctx.lineTo(w - padRight, y); ctx.stroke();
+      ctx.fillText(val + "°", 6, y + 4);
+    });
+
+    // Labels phân khu
+    ctx.fillStyle = "#64748b";
+    ctx.fillText("Nhịp tim / SpO2 / Huyết áp", padLeft + 4, p1Top + 10);
+    ctx.fillText("Nhiệt độ cơ thể (°C)", padLeft + 4, p2Top + 10);
+
+    // Draw lines helper
+    function plotLine(key, getYFn) {
+      if (!seriesConfig[key].visible) return;
+      ctx.strokeStyle = seriesConfig[key].color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      data.forEach((pt, i) => {
+        const x = getX(i), y = getYFn(pt[key]);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+
+      // Vẽ điểm cuối
+      const last = data[data.length - 1];
+      ctx.fillStyle = seriesConfig[key].color;
+      ctx.beginPath();
+      ctx.arc(getX(data.length - 1), getYFn(last[key]), 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    plotLine("hr", getY1);
+    plotLine("spo2", getY1);
+    plotLine("sys", getY1);
+    plotLine("dia", getY1);
+    plotLine("temp", getY2);
+
+    // Trục thời gian ở đáy
+    ctx.fillStyle = "#94a3b8";
+    const labelStep = Math.max(1, Math.floor(data.length / 6));
+    data.forEach((pt, i) => {
+      if (i % labelStep === 0 || i === data.length - 1) {
+        ctx.fillText(pt.time, getX(i) - 22, h - 6);
+      }
+    });
+
+    // Crosshair khi rê chuột
+    if (hoverIndex >= 0 && hoverIndex < data.length) {
+      const hx = getX(hoverIndex);
+      ctx.strokeStyle = "rgba(255,255,255,0.4)";
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(hx, p1Top); ctx.lineTo(hx, p2Top + p2H); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+
+  canvas.addEventListener("mousemove", e => {
+    const p = getActivePatient();
+    const data = p.history;
+    if (data.length === 0) return;
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const padLeft = 42, padRight = 16;
+    const chartW = rect.width - padLeft - padRight;
+    const ratio = (mx - padLeft) / chartW;
+    const idx = Math.round(ratio * (data.length - 1));
+
+    if (idx >= 0 && idx < data.length) {
+      hoverIndex = idx;
+      const d = data[idx];
+      tooltip.style.display = "block";
+      tooltip.style.left = Math.min(rect.width - 185, Math.max(10, mx + 12)) + "px";
+      tooltip.style.top = "16px";
+      tooltip.innerHTML = `
+        <div style="font-weight:700; margin-bottom:4px; color:#f8fafc;">⏱ ${d.time}</div>
+        <div style="color:var(--hr-color)">Nhịp tim: <b>${d.hr}</b> bpm</div>
+        <div style="color:var(--spo2-color)">SpO2: <b>${d.spo2}</b> %</div>
+        <div style="color:var(--sys-color)">HA Tâm thu: <b>${d.sys}</b> mmHg</div>
+        <div style="color:var(--dia-color)">HA Tâm trương: <b>${d.dia}</b> mmHg</div>
+        <div style="color:var(--temp-color)">Nhiệt độ: <b>${d.temp.toFixed(1)}</b> °C</div>
+      `;
+      drawChart();
+    }
+  });
+
+  canvas.addEventListener("mouseleave", () => {
+    hoverIndex = -1;
+    tooltip.style.display = "none";
+    drawChart();
+  });
+
+  // ==========================================
+  // 6. SỰ KIỆN TƯƠNG TÁC NGƯỜI DÙNG
+  // ==========================================
+  const selectEl = document.getElementById("patientSelect");
+  patients.forEach(p => {
+    const opt = document.createElement("option");
+    opt.value = p.id;
+    opt.textContent = `${p.id} - ${p.name}`;
+    selectEl.appendChild(opt);
+  });
+
+  selectEl.addEventListener("change", e => {
+    activePatientId = e.target.value;
+    renderAll();
+  });
+
+  document.getElementById("toggleSimBtn").addEventListener("click", e => {
+    isRunning = !isRunning;
+    e.target.textContent = isRunning ? "⏸ Tạm dừng" : "▶ Tiếp tục";
+    document.getElementById("liveDot").classList.toggle("paused", !isRunning);
+  });
+
+  document.getElementById("soundBtn").addEventListener("click", e => {
+    soundEnabled = !soundEnabled;
+    e.target.textContent = soundEnabled ? "🔊 Âm thanh: Bật" : "🔇 Âm thanh: Tắt";
+    if (soundEnabled) playBeep(false);
+  });
+
+  document.getElementById("simulateAbnormalBtn").addEventListener("click", () => {
+    const p = getActivePatient();
+    // Tạo 1 tình huống bất thường ngẫu nhiên (sốt cao + nhịp nhanh hoặc tụt SpO2 + tụt huyết áp)
+    const scenario = Math.random() > 0.5
+      ? { hr: 128, spo2: 88, sys: 82, dia: 52, temp: 37.1 }
+      : { hr: 118, spo2: 93, sys: 156, dia: 96, temp: 39.2 };
+    pushReading(p, scenario);
+    renderAll();
+  });
+
+  document.getElementById("clearAlertsBtn").addEventListener("click", () => {
+    getActivePatient().alerts = [];
+    renderAll();
+  });
+
+  document.getElementById("manualForm").addEventListener("submit", e => {
+    e.preventDefault();
+    const reading = {
+      hr: Number(document.getElementById("inHr").value),
+      spo2: Number(document.getElementById("inSpo2").value),
+      sys: Number(document.getElementById("inSys").value),
+      dia: Number(document.getElementById("inDia").value),
+      temp: Number(Number(document.getElementById("inTemp").value).toFixed(1))
+    };
+    pushReading(getActivePatient(), reading);
+    renderAll();
+    e.target.reset();
+  });
+
+  document.querySelectorAll("#chartLegend .legend-item").forEach(el => {
+    el.addEventListener("click", () => {
+      const key = el.dataset.key;
+      seriesConfig[key].visible = !seriesConfig[key].visible;
+      el.classList.toggle("inactive", !seriesConfig[key].visible);
+      drawChart();
+    });
+  });
+
+  document.getElementById("exportCsvBtn").addEventListener("click", () => {
+    const p = getActivePatient();
+    const header = "Ma BN,Ho ten,Thoi gian,Nhip tim (bpm),SpO2 (%),HA Tam thu (mmHg),HA Tam truong (mmHg),Nhiet do (C)\n";
+    const rows = p.history.map(r => `${p.id},"${p.name}",${r.time},${r.hr},${r.spo2},${r.sys},${r.dia},${r.temp}`).join("\n");
+    const blob = new Blob(["\uFEFF" + header + rows], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `SinhHieu_${p.id}_${new Date().toISOString().slice(0,10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+
+  window.addEventListener("resize", drawChart);
+
+  // Vòng lặp cập nhật mỗi 2 giây
+  renderAll();
+  setInterval(() => {
+    if (isRunning) stepSimulation();
+  }, 2000);
+</script>
+</body>
+</html>
