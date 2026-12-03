@@ -1,0 +1,158 @@
+[
+  {
+    "patient_id": "P001",
+    "full_name": "Nguyễn Văn A",
+    "age": 78,
+    "sex": "male",
+    "medical_notes": "Tiền sử tăng huyết áp, COPD nhẹ.",
+    "caregiver": {
+      "name": "Nguyễn Thị H",
+      "relationship": "Con gái",
+      "phone": "0900000001"
+    },
+    "nguong_ca_nhan": {
+      "heart_rate_bpm": {
+        "label": "Nhịp tim",
+        "unit": "bpm",
+        "min": 55,
+        "max": 100,
+        "critical_min": 40,
+        "critical_max": 120
+      },
+      "spo2_percent": {
+        "label": "SpO2",
+        "unit": "%",
+        "min": 90,
+        "critical_min": 88
+      },
+      "systolic_bp_mmhg": {
+        "label": "Huyết áp tâm thu",
+        "unit": "mmHg",
+        "min": 100,
+        "max": 145,
+        "critical_min": 85,
+        "critical_max": 165
+      },
+      "diastolic_bp_mmhg": {
+        "label": "Huyết áp tâm trương",
+        "unit": "mmHg",
+        "min": 60,
+        "max": 90,
+        "critical_min": 50,
+        "critical_max": 110
+      },
+      "temperature_c": {
+        "label": "Nhiệt độ",
+        "unit": "°C",
+        "min": 36.0,
+        "max": 37.5,
+        "critical_min": 35.0,
+        "critical_max": 38.5
+      }
+    }
+  },
+  {
+    "patient_id": "P002",
+    "full_name": "Trần Thị B",
+    "age": 82,
+    "sex": "female",
+    "medical_notes": "COPD, SpO2 nền 88–92% theo hồ sơ. Tăng huyết áp.",
+    "caregiver": {
+      "name": "Trần Văn C",
+      "relationship": "Con trai",
+      "phone": "0900000002"
+    },
+    "nguong_ca_nhan": {
+      "heart_rate_bpm": {
+        "label": "Nhịp tim",
+        "unit": "bpm",
+        "min": 55,
+        "max": 100,
+        "critical_min": 40,
+        "critical_max": 120
+      },
+      "spo2_percent": {
+        "label": "SpO2",
+        "unit": "%",
+        "min": 88,
+        "critical_min": 85
+      },
+      "systolic_bp_mmhg": {
+        "label": "Huyết áp tâm thu",
+        "unit": "mmHg",
+        "min": 100,
+        "max": 150,
+        "critical_min": 85,
+        "critical_max": 170
+      },
+      "diastolic_bp_mmhg": {
+        "label": "Huyết áp tâm trương",
+        "unit": "mmHg",
+        "min": 60,
+        "max": 90,
+        "critical_min": 50,
+        "critical_max": 110
+      },
+      "temperature_c": {
+        "label": "Nhiệt độ",
+        "unit": "°C",
+        "min": 36.0,
+        "max": 37.5,
+        "critical_min": 35.0,
+        "critical_max": 38.5
+      }
+    }
+  },
+  {
+    "patient_id": "P003",
+    "full_name": "Lê Văn D",
+    "age": 75,
+    "sex": "male",
+    "medical_notes": "Không ghi nhận bệnh nền đáng kể.",
+    "caregiver": {
+      "name": "Lê Thị E",
+      "relationship": "Vợ",
+      "phone": "0900000003"
+    },
+    "nguong_ca_nhan": {
+      "heart_rate_bpm": {
+        "label": "Nhịp tim",
+        "unit": "bpm",
+        "min": 55,
+        "max": 100,
+        "critical_min": 40,
+        "critical_max": 120
+      },
+      "spo2_percent": {
+        "label": "SpO2",
+        "unit": "%",
+        "min": 94,
+        "critical_min": 90
+      },
+      "systolic_bp_mmhg": {
+        "label": "Huyết áp tâm thu",
+        "unit": "mmHg",
+        "min": 100,
+        "max": 140,
+        "critical_min": 85,
+        "critical_max": 160
+      },
+      "diastolic_bp_mmhg": {
+        "label": "Huyết áp tâm trương",
+        "unit": "mmHg",
+        "min": 60,
+        "max": 90,
+        "critical_min": 50,
+        "critical_max": 110
+      },
+      "temperature_c": {
+        "label": "Nhiệt độ",
+        "unit": "°C",
+        "min": 36.0,
+        "max": 37.5,
+        "critical_min": 35.0,
+        "critical_max": 38.5
+      }
+    }
+  }
+]

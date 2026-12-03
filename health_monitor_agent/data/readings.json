@@ -1,0 +1,99 @@
+[
+  {
+    "reading_id": "R001",
+    "patient_id": "P001",
+    "timestamp": "2026-12-03T07:00:00+07:00",
+    "metrics": {
+      "heart_rate_bpm": 84,
+      "spo2_percent": 96,
+      "systolic_bp_mmhg": 135,
+      "diastolic_bp_mmhg": 82,
+      "temperature_c": 36.8
+    }
+  },
+  {
+    "reading_id": "R002",
+    "patient_id": "P001",
+    "timestamp": "2026-12-03T08:00:00+07:00",
+    "metrics": {
+      "heart_rate_bpm": 112,
+      "spo2_percent": 89,
+      "systolic_bp_mmhg": 150,
+      "diastolic_bp_mmhg": 92,
+      "temperature_c": 37.1
+    }
+  },
+  {
+    "reading_id": "R003",
+    "patient_id": "P001",
+    "timestamp": "2026-12-03T09:00:00+07:00",
+    "metrics": {
+      "heart_rate_bpm": 125,
+      "spo2_percent": 86,
+      "systolic_bp_mmhg": 170,
+      "diastolic_bp_mmhg": 105,
+      "temperature_c": 37.8
+    }
+  },
+  {
+    "reading_id": "R004",
+    "patient_id": "P002",
+    "timestamp": "2026-12-03T07:30:00+07:00",
+    "metrics": {
+      "heart_rate_bpm": 78,
+      "spo2_percent": 90,
+      "systolic_bp_mmhg": 138,
+      "diastolic_bp_mmhg": 80,
+      "temperature_c": 36.7
+    }
+  },
+  {
+    "reading_id": "R005",
+    "patient_id": "P002",
+    "timestamp": "2026-12-03T08:30:00+07:00",
+    "metrics": {
+      "heart_rate_bpm": 88,
+      "spo2_percent": 87,
+      "systolic_bp_mmhg": 142,
+      "diastolic_bp_mmhg": 84,
+      "temperature_c": 37.0
+    }
+  },
+  {
+    "reading_id": "R006",
+    "patient_id": "P003",
+    "timestamp": "2026-12-03T07:00:00+07:00",
+    "metrics": {
+      "heart_rate_bpm": 72,
+      "spo2_percent": 98,
+      "systolic_bp_mmhg": 120,
+      "diastolic_bp_mmhg": 78,
+      "temperature_c": 36.6
+    }
+  },
+  {
+    "reading_id": "R007",
+    "patient_id": "P003",
+    "timestamp": "2026-12-03T08:00:00+07:00",
+    "metrics": {
+      "heart_rate_bpm": 88,
+      "spo2_percent": 97,
+      "systolic_bp_mmhg": 128,
+      "diastolic_bp_mmhg": 80,
+      "temperature_c": 36.7
+    }
+  },
+  {
+    "reading_id": "R008",
+    "patient_id": "P003",
+    "timestamp": "2026-12-03T09:00:00+07:00",
+    "metrics": {
+      "heart_rate_bpm": 97,
+      "spo2_percent": 96,
+      "systolic_bp_mmhg": 136,
+      "diastolic_bp_mmhg": 84,
+      "temperature_c": 36.9,
+      "respiratory_rate_rpm": 22
+    }
+  }
+]

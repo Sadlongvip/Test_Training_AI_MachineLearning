@@ -1,0 +1,14 @@
+{
+  "model": "gemini-4-hydrogen",
+  "temperature": 0.0,
+  "seed": 42,
+  "max_output_tokens": 1024,
+  "max_retries": 2,
+  "history_limit": 5,
+  "trend": {
+    "enabled": true,
+    "window": 3,
+    "min_relative_change": 0.05
+  },
+  "log_path": "logs/evaluations.jsonl"
+}
