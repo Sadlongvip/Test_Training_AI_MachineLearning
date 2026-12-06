@@ -5,6 +5,8 @@
   "max_output_tokens": 1024,
   "max_retries": 2,
   "history_limit": 5,
+  "exceedance_trigger_count": 3,
+  "nurse_log_lookback_hours": 12,
   "trend": {
     "enabled": true,
     "window": 3,

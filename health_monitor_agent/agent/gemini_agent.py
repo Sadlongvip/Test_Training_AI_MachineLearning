@@ -18,6 +18,7 @@ from typing import Any
 from .prompts import SYSTEM_PROMPT
 from .schemas import (
     HealthCheckResult,
+    NurseLog,
     Patient,
     Reading,
     RuleEngineResult,
@@ -103,6 +104,7 @@ class GeminiHealthAgent:
         history: Sequence[Reading],
         rule_result: RuleEngineResult,
         history_limit: int = 5,
+        nurse_logs: Sequence[NurseLog] = (),
     ) -> dict[str, Any]:
         recent_history = list(history)[-history_limit:] if history_limit else []
         return {
@@ -127,8 +129,25 @@ class GeminiHealthAgent:
                 }
                 for item in recent_history
             ],
+            "nhat_ky_dieu_duong": [
+                {
+                    "thoi_diem": log.timestamp.isoformat(),
+                    "thuoc_da_uong": [
+                        med.model_dump(exclude_none=True)
+                        for med in log.medications
+                    ],
+                    "mon_an": [
+                        meal.model_dump(exclude_none=True)
+                        for meal in log.meals
+                    ],
+                    "ghi_chu": log.nurse_note,
+                }
+                for log in nurse_logs
+            ],
             "ket_qua_lop_1": {
                 "any_trigger": rule_result.any_trigger,
+                "accumulated_exceedances": rule_result.accumulated_exceedances,
+                "exceedance_trigger_count": rule_result.exceedance_trigger_count,
                 "max_status": rule_result.max_status,
                 "unknown_metrics": rule_result.unknown_metrics,
                 "findings": [
@@ -143,6 +162,7 @@ class GeminiHealthAgent:
         reading: Reading,
         history: Sequence[Reading],
         rule_result: RuleEngineResult,
+        nurse_logs: Sequence[NurseLog] = (),
     ) -> tuple[HealthCheckResult, dict[str, int], float]:
         """Gọi Gemini và trả về (kết quả, usage, thời gian gọi ms)."""
         if genai is None or types is None:
@@ -156,6 +176,7 @@ class GeminiHealthAgent:
             history,
             rule_result,
             self.history_limit,
+            nurse_logs=nurse_logs,
         )
         contents = json.dumps(payload, ensure_ascii=False)
 

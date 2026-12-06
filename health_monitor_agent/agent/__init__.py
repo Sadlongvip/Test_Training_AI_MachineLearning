@@ -9,7 +9,10 @@ Kiến trúc 2 lớp:
 from .schemas import (
     AgentResult,
     HealthCheckResult,
+    MealEntry,
+    MedicationEntry,
     MetricAlert,
+    NurseLog,
     Patient,
     Reading,
     RuleEngineResult,
@@ -20,7 +23,10 @@ from .schemas import (
 __all__ = [
     "AgentResult",
     "HealthCheckResult",
+    "MealEntry",
+    "MedicationEntry",
     "MetricAlert",
+    "NurseLog",
     "Patient",
     "Reading",
     "RuleEngineResult",

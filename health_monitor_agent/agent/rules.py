@@ -28,9 +28,10 @@ DEFAULT_LABELS = {
 def _status_for_value(
     value: float, threshold: Threshold
 ) -> tuple[MetricStatus, str]:
-    """So sánh một giá trị với ngưỡng cá nhân.
+    """So sánh một giá trị với ngưỡng cá nhân ở Lớp 1.
 
-    Thứ tự ưu tiên: nguy kịch trước, sau đó mới đến vượt ngưỡng an toàn.
+    Lớp 1 chỉ xác định có vượt ngưỡng hay không (WARNING/NORMAL);
+    việc phân mức nguy kịch (CRITICAL) do Lớp 2 (AI) quyết định.
     """
     if not threshold.has_bounds:
         return (
@@ -43,14 +44,14 @@ def _status_for_value(
 
     if threshold.critical_min is not None and value < threshold.critical_min:
         return (
-            "CRITICAL",
-            f"{label} {fmt_num(value)}{unit} thấp hơn ngưỡng nguy kịch "
+            "WARNING",
+            f"{label} {fmt_num(value)}{unit} thấp hơn ngưỡng tối thiểu "
             f"{fmt_num(threshold.critical_min)}{unit}.",
         )
     if threshold.critical_max is not None and value > threshold.critical_max:
         return (
-            "CRITICAL",
-            f"{label} {fmt_num(value)}{unit} cao hơn ngưỡng nguy kịch "
+            "WARNING",
+            f"{label} {fmt_num(value)}{unit} cao hơn ngưỡng tối đa "
             f"{fmt_num(threshold.critical_max)}{unit}.",
         )
     if threshold.min is not None and value < threshold.min:
@@ -140,6 +141,8 @@ def evaluate_thresholds(
     trend_enabled: bool = True,
     trend_window: int = 3,
     min_relative_change: float = 0.05,
+    prior_exceedances: int = 0,
+    exceedance_trigger_count: int = 3,
 ) -> RuleEngineResult:
     """Chạy toàn bộ Lớp 1 cho một lượt đo."""
     history_by_metric = _history_values(history)
@@ -206,22 +209,20 @@ def evaluate_thresholds(
             trigger_reasons.append(reason)
 
     statuses = [finding.status for finding in findings]
-    if "CRITICAL" in statuses:
-        max_status = "CRITICAL"
-    elif "WARNING" in statuses:
-        max_status = "WARNING"
-    else:
-        max_status = "NORMAL"
+    max_status = "WARNING" if "WARNING" in statuses else "NORMAL"
+    threshold_exceeded = any(finding.exceeds_threshold for finding in findings)
+    accumulated_exceedances = prior_exceedances + (1 if threshold_exceeded else 0)
+    any_trigger = accumulated_exceedances >= exceedance_trigger_count
 
     return RuleEngineResult(
         patient_id=patient.patient_id,
         reading_id=reading.reading_id,
-        any_trigger=max_status in ("WARNING", "CRITICAL"),
+        any_trigger=any_trigger,
         max_status=max_status,
         findings=findings,
         unknown_metrics=unknown_metrics,
         trigger_reasons=trigger_reasons,
-        threshold_exceeded=any(
-            finding.exceeds_threshold for finding in findings
-        ),
+        threshold_exceeded=threshold_exceeded,
+        accumulated_exceedances=accumulated_exceedances,
+        exceedance_trigger_count=exceedance_trigger_count,
     )

@@ -6,12 +6,15 @@ import json
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from agent.loaders import (
+    filter_recent_nurse_logs,
     group_readings_by_patient,
+    load_nurse_logs,
     load_patients,
     load_readings,
 )
@@ -112,6 +115,43 @@ class LoaderTests(unittest.TestCase):
             readings = load_readings(path)
             with self.assertRaises(ValueError):
                 group_readings_by_patient(readings)
+
+    def test_load_and_filter_nurse_logs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "nurse_logs.json"
+            path.write_text(
+                json.dumps(
+                    [
+                        {
+                            "log_id": "N001",
+                            "patient_id": "P001",
+                            "timestamp": "2026-12-03T07:00:00+07:00",
+                            "medications": [{"name": "Amlodipine", "dose": "5mg"}],
+                            "meals": [{"name": "Cháo thịt bằm"}],
+                        },
+                        {
+                            "log_id": "N002",
+                            "patient_id": "P002",
+                            "timestamp": "2026-12-03T07:30:00+07:00",
+                            "medications": [],
+                            "meals": [{"name": "Sữa ấm"}],
+                        },
+                    ],
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            logs = load_nurse_logs(path)
+            self.assertEqual(len(logs), 2)
+            recent_p1 = filter_recent_nurse_logs(
+                logs,
+                "P001",
+                datetime.fromisoformat("2026-12-03T09:00:00+07:00"),
+                lookback_hours=12,
+            )
+            self.assertEqual(len(recent_p1), 1)
+            self.assertEqual(recent_p1[0].medications[0].name, "Amlodipine")
+            self.assertEqual(recent_p1[0].meals[0].name, "Cháo thịt bằm")
 
 
 if __name__ == "__main__":

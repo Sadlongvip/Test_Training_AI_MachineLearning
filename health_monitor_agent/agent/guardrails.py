@@ -133,11 +133,25 @@ def apply_guardrails(
             "AI trả về caregiver_message rỗng; dùng thông báo từ Lớp 1."
         )
 
+    should_alert = ai_result.should_alert
+    monitoring_action = ai_result.monitoring_action
+    if final_severity == "CRITICAL" and not should_alert:
+        should_alert = True
+        monitoring_action = "ALERT"
+        notes.append("Tự động bật should_alert vì mức độ tổng thể là CRITICAL.")
+
+    predicted_risks = [
+        risk.strip() for risk in ai_result.predicted_risks if risk.strip()
+    ]
+
     return (
         HealthCheckResult(
             is_exceeded=rule_exceeded,
             overall_severity=final_severity,
+            should_alert=should_alert,
+            monitoring_action=monitoring_action,
             alerts=normalized_alerts,
+            predicted_risks=predicted_risks,
             caregiver_message=caregiver_message,
         ),
         notes,

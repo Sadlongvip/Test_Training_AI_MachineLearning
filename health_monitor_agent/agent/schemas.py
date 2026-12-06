@@ -139,6 +139,47 @@ class Reading(BaseModel):
         return value
 
 
+class MedicationEntry(BaseModel):
+    """Thông tin thuốc điều dưỡng đã cho bệnh nhân uống."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    dose: str = ""
+    note: str = ""
+
+
+class MealEntry(BaseModel):
+    """Thông tin món ăn/bữa ăn bệnh nhân đã dùng."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    portion: str = ""
+    note: str = ""
+
+
+class NurseLog(BaseModel):
+    """Nhật ký chăm sóc do điều dưỡng (nurse) nhập riêng với dữ liệu ESP32."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    log_id: str
+    patient_id: str
+    timestamp: datetime
+    medications: list[MedicationEntry] = Field(default_factory=list)
+    meals: list[MealEntry] = Field(default_factory=list)
+    nurse_note: str = ""
+
+    @field_validator("log_id", "patient_id")
+    @classmethod
+    def log_id_not_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("không được để trống")
+        return value
+
+
 class RuleFinding(BaseModel):
     """Kết quả so sánh deterministic của Lớp 1 cho một chỉ số."""
 
@@ -166,6 +207,9 @@ class RuleEngineResult(BaseModel):
     trigger_reasons: list[str] = Field(default_factory=list)
     # True nếu có ít nhất một chỉ số vượt ngưỡng (trend-only không tính).
     threshold_exceeded: bool = False
+    # Số lần vượt ngưỡng tích lũy chưa được AI xử lý.
+    accumulated_exceedances: int = 0
+    exceedance_trigger_count: int = 3
 
 
 class MetricAlert(BaseModel):
@@ -179,16 +223,31 @@ class MetricAlert(BaseModel):
     )
 
 
+MonitoringAction = Literal["NO_ACTION", "MONITOR", "ALERT"]
+
+
 class HealthCheckResult(BaseModel):
     """Structured output bắt buộc của Gemini."""
 
     is_exceeded: bool = Field(description="True nếu có ít nhất 1 chỉ số vượt ngưỡng")
     overall_severity: OverallSeverity = Field(
-        description="Mức độ nghiêm trọng tổng thể sau khi đối chiếu đa chỉ số"
+        description="Mức độ nghiêm trọng tổng thể do AI quyết định (NORMAL/WARNING/CRITICAL)"
+    )
+    should_alert: bool = Field(
+        default=False,
+        description="True nếu AI quyết định cần phát cảnh báo cho bác sĩ/care manager",
+    )
+    monitoring_action: MonitoringAction = Field(
+        default="NO_ACTION",
+        description="Hành động khuyến nghị: NO_ACTION, MONITOR (theo dõi thêm), hoặc ALERT (cảnh báo)",
     )
     alerts: list[MetricAlert] = Field(description="Danh sách cảnh báo theo từng chỉ số")
+    predicted_risks: list[str] = Field(
+        default_factory=list,
+        description="Dự đoán các nguy cơ/bệnh lý có thể xảy ra (chỉ mang tính tham khảo cho bác sĩ)",
+    )
     caregiver_message: str = Field(
-        description="Thông báo ngắn gọn, rõ ràng cho người chăm sóc dựa trên hồ sơ"
+        description="Thông báo/nhận xét chi tiết gửi bác sĩ và care manager dựa trên chỉ số + thuốc/thức ăn"
     )
 
 

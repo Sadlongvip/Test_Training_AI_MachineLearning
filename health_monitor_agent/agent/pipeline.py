@@ -8,12 +8,14 @@ from collections.abc import Sequence
 from .config import Settings
 from .gemini_agent import GeminiHealthAgent
 from .guardrails import apply_guardrails
+from .loaders import filter_recent_nurse_logs
 from .messages import build_rules_message
 from .rules import evaluate_thresholds
 from .schemas import (
     AgentResult,
     HealthCheckResult,
     MetricAlert,
+    NurseLog,
     Patient,
     Reading,
     RuleEngineResult,
@@ -35,7 +37,12 @@ def build_rule_only_result(rule_result: RuleEngineResult) -> HealthCheckResult:
     return HealthCheckResult(
         is_exceeded=rule_result.threshold_exceeded,
         overall_severity=rule_result.max_status,
+        should_alert=False,
+        monitoring_action=(
+            "MONITOR" if rule_result.threshold_exceeded else "NO_ACTION"
+        ),
         alerts=alerts,
+        predicted_risks=[],
         caregiver_message=build_rules_message(rule_result),
     )
 
@@ -44,6 +51,7 @@ class HealthMonitorPipeline:
     def __init__(self, settings: Settings, *, use_ai: bool = True) -> None:
         self.settings = settings
         self.use_ai = use_ai
+        self._pending_exceedances: dict[str, int] = {}
         self.gemini = GeminiHealthAgent(
             model=settings.model,
             temperature=settings.temperature,
@@ -58,9 +66,11 @@ class HealthMonitorPipeline:
         patient: Patient,
         reading: Reading,
         history: Sequence[Reading] = (),
+        nurse_logs: Sequence[NurseLog] = (),
     ) -> AgentResult:
         started = time.perf_counter()
 
+        prior_exceedances = self._pending_exceedances.get(patient.patient_id, 0)
         rule_result = evaluate_thresholds(
             patient,
             reading,
@@ -68,6 +78,11 @@ class HealthMonitorPipeline:
             trend_enabled=self.settings.trend.enabled,
             trend_window=self.settings.trend.window,
             min_relative_change=self.settings.trend.min_relative_change,
+            prior_exceedances=prior_exceedances,
+            exceedance_trigger_count=self.settings.exceedance_trigger_count,
+        )
+        self._pending_exceedances[patient.patient_id] = (
+            rule_result.accumulated_exceedances
         )
 
         ai_called = False
@@ -78,7 +93,7 @@ class HealthMonitorPipeline:
         ai_latency_ms = 0.0
 
         if not rule_result.any_trigger:
-            # Không có chỉ số vượt ngưỡng/trend -> không gọi Gemini.
+            # Chưa đủ số lần vượt ngưỡng tích lũy -> không gọi Gemini.
             health_check = build_rule_only_result(rule_result)
             engine = "rules_only"
         elif not self.use_ai:
@@ -94,18 +109,27 @@ class HealthMonitorPipeline:
             )
         else:
             model = self.gemini.model
+            recent_nurse_logs = filter_recent_nurse_logs(
+                list(nurse_logs),
+                patient.patient_id,
+                reading.timestamp,
+                self.settings.nurse_log_lookback_hours,
+            )
             try:
                 ai_result, usage, ai_latency_ms = self.gemini.analyze(
                     patient,
                     reading,
                     history,
                     rule_result,
+                    nurse_logs=recent_nurse_logs,
                 )
                 health_check, guardrails_applied = apply_guardrails(
                     ai_result, rule_result
                 )
                 engine = "gemini"
                 ai_called = True
+                # Đã được AI xử lý xong -> đặt lại bộ đếm tích lũy cho chu kỳ mới.
+                self._pending_exceedances[patient.patient_id] = 0
             except Exception as exc:
                 health_check = build_rule_only_result(rule_result)
                 engine = "fallback_rules"

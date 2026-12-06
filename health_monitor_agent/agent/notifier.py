@@ -44,7 +44,8 @@ def _print_rule_findings(result: AgentResult) -> None:
     rule = result.rule_result
     print(
         f"[Lớp 1] {_SEVERITY_LABEL[rule.max_status]} "
-        f"({len(rule.findings)} chỉ số, {len(rule.unknown_metrics)} chưa có ngưỡng)"
+        f"(vượt ngưỡng tích lũy: {rule.accumulated_exceedances}/{rule.exceedance_trigger_count} | "
+        f"{len(rule.findings)} chỉ số, {len(rule.unknown_metrics)} chưa có ngưỡng)"
     )
     for finding in rule.findings:
         unit = f" {finding.unit}" if finding.unit else ""
@@ -75,13 +76,18 @@ def _print_ai_layer(result: AgentResult, log_path: Path) -> None:
         if result.usage.get("total_token_count") is not None:
             tokens = f" | tokens={result.usage['total_token_count']}"
         print(
-            f"[Lớp 2 - Gemini] {severity} | model={model} | "
-            f"{result.ai_latency_ms:.0f} ms{tokens}"
+            f"[Lớp 2 - Gemini] {severity} | action={health.monitoring_action} | "
+            f"alert={'CÓ' if health.should_alert else 'KHÔNG'} | "
+            f"model={model} | {result.ai_latency_ms:.0f} ms{tokens}"
         )
-        print(f"  Thông báo: {health.caregiver_message}")
+        if health.predicted_risks:
+            print("  Dự đoán nguy cơ (tham khảo):")
+            for risk in health.predicted_risks:
+                print(f"    * {risk}")
+        print(f"  Thông báo bác sĩ / Care Manager: {health.caregiver_message}")
     elif result.engine == "rules_only":
         print(
-            "[Lớp 2] Bỏ qua vì không có chỉ số vượt ngưỡng/trend "
+            "[Lớp 2] Bỏ qua vì chưa đủ số lần vượt ngưỡng tích lũy "
             "(tiết kiệm chi phí, không gọi API)."
         )
         print(f"  Thông báo: {health.caregiver_message}")

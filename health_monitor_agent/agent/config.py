@@ -27,6 +27,8 @@ class Settings:
     max_output_tokens: int = 1024
     max_retries: int = 2
     history_limit: int = 5
+    exceedance_trigger_count: int = 3
+    nurse_log_lookback_hours: int = 12
     trend: TrendConfig = field(default_factory=TrendConfig)
     log_path: Path = PROJECT_ROOT / "logs" / "evaluations.jsonl"
 
@@ -60,6 +62,8 @@ class Settings:
         max_output_tokens = int(raw.get("max_output_tokens", 1024))
         max_retries = int(raw.get("max_retries", 2))
         history_limit = int(raw.get("history_limit", 5))
+        exceedance_trigger_count = int(raw.get("exceedance_trigger_count", 3))
+        nurse_log_lookback_hours = int(raw.get("nurse_log_lookback_hours", 12))
 
         log_path_raw = (
             os.getenv("HEALTH_MONITOR_LOG_PATH")
@@ -80,6 +84,10 @@ class Settings:
             raise ValueError("trend.min_relative_change phải > 0")
         if history_limit < 0:
             raise ValueError("history_limit phải >= 0")
+        if exceedance_trigger_count < 1:
+            raise ValueError("exceedance_trigger_count phải >= 1")
+        if nurse_log_lookback_hours < 0:
+            raise ValueError("nurse_log_lookback_hours phải >= 0")
 
         return cls(
             model=model,
@@ -88,6 +96,8 @@ class Settings:
             max_output_tokens=max_output_tokens,
             max_retries=max_retries,
             history_limit=history_limit,
+            exceedance_trigger_count=exceedance_trigger_count,
+            nurse_log_lookback_hours=nurse_log_lookback_hours,
             trend=trend,
             log_path=log_path,
         )

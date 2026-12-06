@@ -20,6 +20,7 @@ from pathlib import Path
 from agent.config import PROJECT_ROOT, Settings
 from agent.loaders import (
     index_patients,
+    load_nurse_logs,
     load_patients,
     load_readings,
     sort_readings,
@@ -65,6 +66,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="File JSON/CSV các lượt đo.",
     )
     parser.add_argument(
+        "--nurse-logs",
+        default=str(PROJECT_ROOT / "data" / "nurse_logs.json"),
+        help="File JSON nhật ký điều dưỡng (thuốc đã uống, món đã ăn).",
+    )
+    parser.add_argument(
         "--patient-id",
         default=None,
         help="Chỉ xử lý một bệnh nhân, ví dụ P001.",
@@ -107,6 +113,7 @@ def run(args: argparse.Namespace) -> int:
     patients = load_patients(Path(args.patients))
     patient_map = index_patients(patients)
     readings = load_readings(Path(args.readings))
+    nurse_logs = load_nurse_logs(Path(args.nurse_logs), missing_ok=True)
 
     if args.patient_id:
         if args.patient_id not in patient_map:
@@ -147,7 +154,8 @@ def run(args: argparse.Namespace) -> int:
         print(
             f"[Dữ liệu] {len(patient_map)} bệnh nhân | "
             f"{len(readings)} lượt đo | "
-            f"trend={'bật' if settings.trend.enabled else 'tắt'}"
+            f"{len(nurse_logs)} nhật ký điều dưỡng | "
+            f"ngưỡng gọi AI={settings.exceedance_trigger_count} lần tích lũy"
         )
 
     results = []
@@ -156,7 +164,9 @@ def run(args: argparse.Namespace) -> int:
     for reading in readings:
         patient = patient_map[reading.patient_id]
         history = history_by_patient[reading.patient_id]
-        result = pipeline.evaluate(patient, reading, history)
+        result = pipeline.evaluate(
+            patient, reading, history, nurse_logs=nurse_logs
+        )
         results.append(result)
 
         log_path = logger.log(result)

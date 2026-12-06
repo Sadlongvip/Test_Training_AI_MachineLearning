@@ -5,10 +5,11 @@ from __future__ import annotations
 import csv
 import json
 from collections import defaultdict
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from .schemas import Patient, Reading
+from .schemas import NurseLog, Patient, Reading
 
 CSV_META_COLUMNS = {"reading_id", "patient_id", "timestamp", "device_id", "source", "note"}
 
@@ -117,6 +118,39 @@ def group_readings_by_patient(
     for patient_readings in grouped.values():
         patient_readings.sort(key=lambda item: item.timestamp)
     return dict(grouped)
+
+
+def load_nurse_logs(path: str | Path, *, missing_ok: bool = True) -> list[NurseLog]:
+    """Đọc nhật ký điều dưỡng (thuốc đã uống, món đã ăn) từ file JSON riêng."""
+    path = Path(path)
+    if not path.exists():
+        if missing_ok:
+            return []
+        raise FileNotFoundError(f"Không tìm thấy file nhật ký điều dưỡng: {path}")
+
+    items = _as_list(_load_json(path), "nurse_logs")
+    logs = [NurseLog.model_validate(item) for item in items]
+    logs.sort(key=lambda item: item.timestamp)
+    return logs
+
+
+def filter_recent_nurse_logs(
+    nurse_logs: list[NurseLog],
+    patient_id: str,
+    up_to: datetime,
+    lookback_hours: int = 12,
+) -> list[NurseLog]:
+    """Lấy các ghi nhận của điều dưỡng cho một bệnh nhân trong cửa sổ thời gian trước lượt đo."""
+    if not nurse_logs:
+        return []
+    lower_bound = up_to - timedelta(hours=lookback_hours)
+    matched = [
+        log
+        for log in nurse_logs
+        if log.patient_id == patient_id and lower_bound <= log.timestamp <= up_to
+    ]
+    matched.sort(key=lambda item: item.timestamp)
+    return matched
 
 
 def sort_readings(readings: list[Reading]) -> list[Reading]:

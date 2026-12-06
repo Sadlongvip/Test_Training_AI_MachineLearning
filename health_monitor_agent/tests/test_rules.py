@@ -75,22 +75,64 @@ class RuleEngineTests(unittest.TestCase):
         self.assertEqual(result.max_status, "NORMAL")
         self.assertTrue(all(f.status == "NORMAL" for f in result.findings))
 
-    def test_warning_and_critical(self) -> None:
+    def test_layer1_never_outputs_critical(self) -> None:
         warning = evaluate_thresholds(
             make_patient(),
             make_reading({"heart_rate_bpm": 112, "spo2_percent": 89}),
+            exceedance_trigger_count=1,
         )
         self.assertTrue(warning.any_trigger)
         self.assertEqual(warning.max_status, "WARNING")
 
-        critical = evaluate_thresholds(
+        # Dù vượt critical_max/critical_min, Lớp 1 vẫn chỉ báo WARNING để AI tự quyết định CRITICAL.
+        severe = evaluate_thresholds(
             make_patient(),
             make_reading({"heart_rate_bpm": 125, "spo2_percent": 86}),
+            exceedance_trigger_count=1,
         )
-        self.assertEqual(critical.max_status, "CRITICAL")
-        statuses = {f.metric_name: f.status for f in critical.findings}
-        self.assertEqual(statuses["heart_rate_bpm"], "CRITICAL")
-        self.assertEqual(statuses["spo2_percent"], "CRITICAL")
+        self.assertEqual(severe.max_status, "WARNING")
+        statuses = {f.metric_name: f.status for f in severe.findings}
+        self.assertEqual(statuses["heart_rate_bpm"], "WARNING")
+        self.assertEqual(statuses["spo2_percent"], "WARNING")
+
+    def test_accumulated_three_exceedances_required_to_trigger(self) -> None:
+        patient = make_patient()
+        r1 = evaluate_thresholds(
+            patient,
+            make_reading({"heart_rate_bpm": 112}, reading_id="R1"),
+            prior_exceedances=0,
+            exceedance_trigger_count=3,
+        )
+        self.assertEqual(r1.accumulated_exceedances, 1)
+        self.assertFalse(r1.any_trigger)
+
+        # Lượt bình thường giữ nguyên số lần tích lũy.
+        r_ok = evaluate_thresholds(
+            patient,
+            make_reading({"heart_rate_bpm": 80}, reading_id="R2"),
+            prior_exceedances=r1.accumulated_exceedances,
+            exceedance_trigger_count=3,
+        )
+        self.assertEqual(r_ok.accumulated_exceedances, 1)
+        self.assertFalse(r_ok.any_trigger)
+
+        r2 = evaluate_thresholds(
+            patient,
+            make_reading({"heart_rate_bpm": 115}, reading_id="R3"),
+            prior_exceedances=r_ok.accumulated_exceedances,
+            exceedance_trigger_count=3,
+        )
+        self.assertEqual(r2.accumulated_exceedances, 2)
+        self.assertFalse(r2.any_trigger)
+
+        r3 = evaluate_thresholds(
+            patient,
+            make_reading({"heart_rate_bpm": 125}, reading_id="R4"),
+            prior_exceedances=r2.accumulated_exceedances,
+            exceedance_trigger_count=3,
+        )
+        self.assertEqual(r3.accumulated_exceedances, 3)
+        self.assertTrue(r3.any_trigger)
 
     def test_personalized_copd_threshold(self) -> None:
         normal_patient = make_patient(
@@ -142,9 +184,11 @@ class RuleEngineTests(unittest.TestCase):
             {"heart_rate_bpm": 97}, reading_id="R003", hour=9
         )
 
-        result = evaluate_thresholds(patient, current, history)
+        result = evaluate_thresholds(
+            patient, current, history, exceedance_trigger_count=1
+        )
 
-        self.assertTrue(result.any_trigger)
+        self.assertFalse(result.any_trigger)
         self.assertEqual(result.max_status, "WARNING")
         self.assertFalse(result.threshold_exceeded)
         finding = result.findings[0]
@@ -177,27 +221,50 @@ class GuardrailTests(unittest.TestCase):
         self.reading = make_reading(
             {"heart_rate_bpm": 125, "spo2_percent": 86}
         )
-        self.rule_result = evaluate_thresholds(self.patient, self.reading)
+        self.rule_result = evaluate_thresholds(
+            self.patient, self.reading, exceedance_trigger_count=1
+        )
 
-    def test_ai_cannot_downgrade_critical(self) -> None:
+    def test_ai_cannot_downgrade_warning_and_critical_forces_alert(self) -> None:
         ai_result = HealthCheckResult(
             is_exceeded=False,
             overall_severity="NORMAL",
+            should_alert=False,
+            monitoring_action="NO_ACTION",
             alerts=[],
+            predicted_risks=["Nguy cơ rối loạn nhịp tim"],
             caregiver_message="",
         )
         final, notes = apply_guardrails(ai_result, self.rule_result)
 
-        self.assertEqual(final.overall_severity, "CRITICAL")
+        self.assertEqual(final.overall_severity, "WARNING")
         self.assertTrue(final.is_exceeded)
         self.assertEqual(len(final.alerts), 2)
+        self.assertEqual(final.predicted_risks, ["Nguy cơ rối loạn nhịp tim"])
         self.assertTrue(final.caregiver_message)
         self.assertTrue(notes)
+
+        # Nếu AI chọn CRITICAL nhưng quên bật should_alert -> guardrail tự bật.
+        critical_ai = HealthCheckResult(
+            is_exceeded=True,
+            overall_severity="CRITICAL",
+            should_alert=False,
+            monitoring_action="MONITOR",
+            alerts=[],
+            predicted_risks=["Suy hô hấp cấp"],
+            caregiver_message="Cần báo bác sĩ ngay.",
+        )
+        final_crit, _ = apply_guardrails(critical_ai, self.rule_result)
+        self.assertEqual(final_crit.overall_severity, "CRITICAL")
+        self.assertTrue(final_crit.should_alert)
+        self.assertEqual(final_crit.monitoring_action, "ALERT")
 
     def test_ai_cannot_downgrade_metric_status(self) -> None:
         ai_result = HealthCheckResult(
             is_exceeded=True,
             overall_severity="CRITICAL",
+            should_alert=True,
+            monitoring_action="ALERT",
             alerts=[
                 MetricAlert(
                     metric_name="heart_rate_bpm",
@@ -211,8 +278,8 @@ class GuardrailTests(unittest.TestCase):
         final, notes = apply_guardrails(ai_result, self.rule_result)
 
         statuses = {alert.metric_name: alert.status for alert in final.alerts}
-        self.assertEqual(statuses["heart_rate_bpm"], "CRITICAL")
-        self.assertEqual(statuses["spo2_percent"], "CRITICAL")
+        self.assertEqual(statuses["heart_rate_bpm"], "WARNING")
+        self.assertEqual(statuses["spo2_percent"], "WARNING")
         self.assertTrue(any("Chuẩn hóa trạng thái" in note for note in notes))
 
     def test_normal_metric_is_not_an_alert(self) -> None:

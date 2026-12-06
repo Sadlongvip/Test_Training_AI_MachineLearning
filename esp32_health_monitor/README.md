@@ -1,4 +1,4 @@
-# ESP32 Health Monitor (Arduino IDE + MQTT)
+s# ESP32 Health Monitor (Arduino IDE + MQTT)
 
 Code firmware cho ESP32 đọc chỉ số sinh tồn theo thứ tự và gửi dữ liệu JSON qua **MQTT** để kết nối với hệ thống `health_monitor_agent`.
 
