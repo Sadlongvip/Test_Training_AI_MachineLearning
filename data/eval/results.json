@@ -1,0 +1,175 @@
+{
+  "run_id": "EVAL-1796651201587",
+  "generated_at": "2026-12-07T13:46:41.587Z",
+  "dataset_meta": {
+    "name": "synthetic_vitals_scenario_dataset_v1",
+    "seed": 20260407,
+    "generated_at": "2026-12-07T13:46:41.554Z",
+    "total_samples": 794,
+    "positive_samples": 534,
+    "negative_samples": 260,
+    "scenarios": {
+      "normal_stable": 115,
+      "normal_borderline_noise": 109,
+      "hypoxia_tachycardia": 105,
+      "hypertensive_surge": 100,
+      "fever_tachycardia": 99,
+      "bradycardia_hypotension": 85,
+      "sudden_deterioration": 83,
+      "subtle_drift_abnormal": 98
+    },
+    "split": {
+      "train_ratio": 0.7,
+      "test_ratio": 0.3,
+      "train_sequences": 33,
+      "test_sequences": 15,
+      "train_samples": 572,
+      "test_samples": 222
+    },
+    "metric_keys": [
+      "heart_rate_bpm",
+      "spo2_percent",
+      "systolic_bp_mmhg",
+      "diastolic_bp_mmhg",
+      "temperature_c"
+    ],
+    "label_definition": "Binary label per reading: 1=abnormal clinical scenario requiring alert, 0=normal/borderline-safe scenario. sudden_deterioration is labeled 0 before onset and 1 from onset onward."
+  },
+  "methods": [
+    {
+      "method": "rule_based",
+      "display_name": "Rule-based (ngưỡng)",
+      "description": "Cảnh báo khi chỉ số vượt ngưỡng cá nhân (Layer 1 threshold rules).",
+      "metrics": {
+        "precision": 1,
+        "recall": 0.7473,
+        "f1": 0.8554,
+        "accuracy": 0.7883,
+        "support_positive": 186,
+        "support_negative": 36,
+        "confusion": {
+          "tp": 139,
+          "fp": 0,
+          "tn": 36,
+          "fn": 47
+        }
+      },
+      "notes": [
+        "Dùng evaluateThresholds() từ pipeline hiện có.",
+        "Không dùng Gemini, không dùng mô hình học máy."
+      ]
+    },
+    {
+      "method": "ml_only",
+      "display_name": "ML-only (Logistic Regression)",
+      "description": "Mô hình Logistic Regression học từ dữ liệu (đặc trưng giá trị + delta + z-score).",
+      "metrics": {
+        "precision": 1,
+        "recall": 0.8602,
+        "f1": 0.9249,
+        "accuracy": 0.8829,
+        "support_positive": 186,
+        "support_negative": 36,
+        "confusion": {
+          "tp": 160,
+          "fp": 0,
+          "tn": 36,
+          "fn": 26
+        }
+      },
+      "threshold": 0.5,
+      "notes": [
+        "Không dùng luật ngưỡng cứng khi quyết định.",
+        "Feature gồm giá trị hiện tại, delta, z-score cửa sổ lịch sử, số điểm bất thường gần đây."
+      ]
+    },
+    {
+      "method": "hybrid_safety_or",
+      "display_name": "Hybrid (Safety-OR)",
+      "description": "Kết hợp Rule-based và ML-only theo Safety-OR.",
+      "metrics": {
+        "precision": 1,
+        "recall": 0.871,
+        "f1": 0.931,
+        "accuracy": 0.8919,
+        "support_positive": 186,
+        "support_negative": 36,
+        "confusion": {
+          "tp": 162,
+          "fp": 0,
+          "tn": 36,
+          "fn": 24
+        }
+      },
+      "notes": [
+        "Công thức: abnormal = rule_abnormal OR ml_abnormal.",
+        "Mục tiêu: giữ recall của rule cho ca vượt ngưỡng rõ và bổ sung bắt bất thường theo mẫu dữ liệu."
+      ]
+    }
+  ],
+  "comparison_table": [
+    {
+      "method": "Rule-based (ngưỡng)",
+      "precision": 1,
+      "recall": 0.7473,
+      "f1": 0.8554,
+      "tp": 139,
+      "fp": 0,
+      "tn": 36,
+      "fn": 47
+    },
+    {
+      "method": "ML-only (Logistic Regression)",
+      "precision": 1,
+      "recall": 0.8602,
+      "f1": 0.9249,
+      "tp": 160,
+      "fp": 0,
+      "tn": 36,
+      "fn": 26
+    },
+    {
+      "method": "Hybrid (Safety-OR)",
+      "precision": 1,
+      "recall": 0.871,
+      "f1": 0.931,
+      "tp": 162,
+      "fp": 0,
+      "tn": 36,
+      "fn": 24
+    }
+  ],
+  "config": {
+    "seed": 20260407,
+    "train_ratio": 0.7,
+    "ml": {
+      "model": "logistic_regression",
+      "learning_rate": 0.06,
+      "epochs": 450,
+      "l2": 0.01,
+      "decision_threshold": 0.5,
+      "features": [
+        "heart_rate_bpm_value",
+        "spo2_percent_value",
+        "systolic_bp_mmhg_value",
+        "diastolic_bp_mmhg_value",
+        "temperature_c_value",
+        "heart_rate_bpm_delta",
+        "spo2_percent_delta",
+        "systolic_bp_mmhg_delta",
+        "diastolic_bp_mmhg_delta",
+        "temperature_c_delta",
+        "heart_rate_bpm_zscore",
+        "spo2_percent_zscore",
+        "systolic_bp_mmhg_zscore",
+        "diastolic_bp_mmhg_zscore",
+        "temperature_c_zscore",
+        "abnormal_count_prev_window"
+      ]
+    },
+    "hybrid": {
+      "formula": "abnormal = rule_abnormal OR ml_abnormal"
+    }
+  },
+  "disclaimer": "Kết quả đánh giá dựa trên dataset kịch bản giả lập (synthetic) để so sánh phương pháp, không phải bằng chứng hiệu năng lâm sàng thực tế."
+}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+﻿import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -37,9 +37,10 @@ import { PrescriptionsTab } from './components/PrescriptionsTab.tsx';
 import { PatientProfileTab } from './components/PatientProfileTab.tsx';
 import { AlertQueueView } from './components/AlertQueueView.tsx';
 import { IoTSimulatorView } from './components/IoTSimulatorView.tsx';
+import { EvaluationView } from './components/EvaluationView.tsx';
 import { NewPatientModal } from './components/NewPatientModal.tsx';
 
-type MainView = 'patients' | 'alerts' | 'simulator';
+type MainView = 'patients' | 'alerts' | 'simulator' | 'evaluation';
 type PatientTab = 'vitals' | 'exams' | 'prescriptions' | 'profile';
 
 export default function App() {
@@ -81,7 +82,7 @@ export default function App() {
     try {
       const res = await fetch('/api/state');
       if (!res.ok) {
-        throw new Error(`Lỗi máy chủ (${res.status})`);
+        throw new Error(`Lá»—i mÃ¡y chá»§ (${res.status})`);
       }
       const data = (await res.json()) as ClinicalState;
       setState(data);
@@ -92,7 +93,7 @@ export default function App() {
       );
     } catch (err) {
       setLoadError(
-        err instanceof Error ? err.message : 'Không thể kết nối máy chủ quản lý bệnh nhân.'
+        err instanceof Error ? err.message : 'KhÃ´ng thá»ƒ káº¿t ná»‘i mÃ¡y chá»§ quáº£n lÃ½ bá»‡nh nhÃ¢n.'
       );
     } finally {
       setLoading(false);
@@ -230,7 +231,7 @@ export default function App() {
       body: JSON.stringify(input),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Tạo bệnh nhân thất bại.');
+    if (!res.ok) throw new Error(data.error || 'Táº¡o bá»‡nh nhÃ¢n tháº¥t báº¡i.');
     await fetchState(true);
     setSelectedPatientId(data.patient.patient_id);
     setMainView('patients');
@@ -244,7 +245,7 @@ export default function App() {
       body: JSON.stringify(patch),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Cập nhật bệnh nhân thất bại.');
+    if (!res.ok) throw new Error(data.error || 'Cáº­p nháº­t bá»‡nh nhÃ¢n tháº¥t báº¡i.');
     await fetchState(true);
   };
 
@@ -271,7 +272,7 @@ export default function App() {
       }
     );
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Lưu phiếu khám thất bại.');
+    if (!res.ok) throw new Error(data.error || 'LÆ°u phiáº¿u khÃ¡m tháº¥t báº¡i.');
     await fetchState(true);
   };
 
@@ -294,7 +295,7 @@ export default function App() {
       }
     );
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Kê đơn thuốc thất bại.');
+    if (!res.ok) throw new Error(data.error || 'KÃª Ä‘Æ¡n thuá»‘c tháº¥t báº¡i.');
     setHighlightedRxId(data.prescription.rx_id);
     await fetchState(true);
   };
@@ -317,7 +318,7 @@ export default function App() {
       body: JSON.stringify(patch),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Cập nhật đơn thuốc thất bại.');
+    if (!res.ok) throw new Error(data.error || 'Cáº­p nháº­t Ä‘Æ¡n thuá»‘c tháº¥t báº¡i.');
     setHighlightedRxId(rxId);
     await fetchState(true);
   };
@@ -329,7 +330,7 @@ export default function App() {
       body: JSON.stringify({ actor }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Xác nhận cấp phát thất bại.');
+    if (!res.ok) throw new Error(data.error || 'XÃ¡c nháº­n cáº¥p phÃ¡t tháº¥t báº¡i.');
     await fetchState(true);
   };
 
@@ -358,7 +359,7 @@ export default function App() {
       body: JSON.stringify(reading),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Gửi lượt đo thất bại.');
+    if (!res.ok) throw new Error(data.error || 'Gá»­i lÆ°á»£t Ä‘o tháº¥t báº¡i.');
     await fetchState(true);
     return data;
   };
@@ -370,7 +371,7 @@ export default function App() {
       body: JSON.stringify({ source }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Replay thất bại.');
+    if (!res.ok) throw new Error(data.error || 'Replay tháº¥t báº¡i.');
     await fetchState(true);
     return data;
   };
@@ -386,7 +387,7 @@ export default function App() {
           type="button"
           onClick={() => setMobileMenuOpen(false)}
           className="lg:hidden p-1 text-slate-500 hover:text-slate-900"
-          aria-label="Đóng menu"
+          aria-label="ÄÃ³ng menu"
         >
           <X className="w-5 h-5" />
         </button>
@@ -408,7 +409,7 @@ export default function App() {
         >
           <span className="inline-flex items-center gap-2.5">
             <Users className="w-4 h-4 shrink-0" />
-            Hồ sơ bệnh nhân
+            Há»“ sÆ¡ bá»‡nh nhÃ¢n
           </span>
           <span className="font-mono-tabular text-xs text-slate-500">
             {state?.patients.length ?? 0}
@@ -429,7 +430,7 @@ export default function App() {
         >
           <span className="inline-flex items-center gap-2.5">
             <Bell className="w-4 h-4 shrink-0" />
-            Hàng đợi cảnh báo
+            HÃ ng Ä‘á»£i cáº£nh bÃ¡o
           </span>
           <span
             className={`font-mono-tabular text-xs font-semibold ${
@@ -454,7 +455,7 @@ export default function App() {
         >
           <span className="inline-flex items-center gap-2.5">
             <Cpu className="w-4 h-4 shrink-0" />
-            Mô phỏng IoT & AI
+            MÃ´ phá»ng IoT & AI
           </span>
         </button>
       </nav>
@@ -467,16 +468,16 @@ export default function App() {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Tìm tên, mã BN, phòng..."
+            placeholder="TÃ¬m tÃªn, mÃ£ BN, phÃ²ng..."
             className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md focus:outline-none focus:bg-white focus:border-teal-600"
           />
         </div>
         <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-md">
           {(
             [
-              { id: 'ALL', label: 'Tất cả' },
-              { id: 'CRITICAL', label: 'Nguy kịch' },
-              { id: 'WARNING', label: 'Cảnh báo' },
+              { id: 'ALL', label: 'Táº¥t cáº£' },
+              { id: 'CRITICAL', label: 'Nguy ká»‹ch' },
+              { id: 'WARNING', label: 'Cáº£nh bÃ¡o' },
             ] as const
           ).map((f) => (
             <button
@@ -499,7 +500,7 @@ export default function App() {
       <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
         {filteredPatients.length === 0 ? (
           <div className="p-6 text-center text-xs text-slate-500">
-            Không tìm thấy bệnh nhân phù hợp.
+            KhÃ´ng tÃ¬m tháº¥y bá»‡nh nhÃ¢n phÃ¹ há»£p.
           </div>
         ) : (
           filteredPatients.map((p) => {
@@ -528,7 +529,7 @@ export default function App() {
                 </div>
                 <div className="mt-1 flex items-center justify-between text-[11px] text-slate-500">
                   <span className="truncate font-mono-tabular">
-                    {p.patient_id} · {p.room ?? 'Ngoại trú'}
+                    {p.patient_id} Â· {p.room ?? 'Ngoáº¡i trÃº'}
                   </span>
                   <span className="font-mono-tabular shrink-0">{riskScore}/100</span>
                 </div>
@@ -542,7 +543,7 @@ export default function App() {
       {state && (
         <div className="p-3.5 border-t border-slate-200 bg-slate-50/70 space-y-2 text-xs">
           <div className="flex items-center justify-between">
-            <span className="font-medium text-slate-700">Gemini Lớp 3</span>
+            <span className="font-medium text-slate-700">Gemini Lá»›p 3</span>
             <button
               type="button"
               onClick={handleToggleGemini}
@@ -552,27 +553,28 @@ export default function App() {
                   : 'border-slate-300 bg-white text-slate-700'
               }`}
             >
-              {state.config.use_gemini ? 'Đang bật' : 'Đã tắt'}
+              {state.config.use_gemini ? 'Äang báº­t' : 'ÄÃ£ táº¯t'}
             </button>
           </div>
           <div className="text-[11px] text-slate-500 font-mono-tabular truncate">
-            {state.config.model} · {state.config.gemini_available ? 'API sẵn sàng' : 'Local AI Fallback'}
+            {state.config.model} Â· {state.config.gemini_available ? 'API sáºµn sÃ ng' : 'Local AI Fallback'}
           </div>
         </div>
       )}
     </div>
   );
 
-  const breadcrumbTitle =
+    const breadcrumbTitle =
     mainView === 'alerts'
       ? 'Hàng đợi cảnh báo sinh tồn'
       : mainView === 'simulator'
         ? 'Mô phỏng dữ liệu IoT & Kiểm thử AI'
-        : selectedPatient
-          ? `${selectedPatient.full_name} (${selectedPatient.patient_id})`
-          : 'Hồ sơ bệnh nhân';
-
-  const patientEvaluations = selectedPatient
+        : mainView === 'evaluation'
+          ? 'Đánh giá Rule-based vs ML-only vs Hybrid'
+          : selectedPatient
+            ? `${selectedPatient.full_name} (${selectedPatient.patient_id})`
+            : 'Hồ sơ bệnh nhân';
+const patientEvaluations = selectedPatient
     ? state?.evaluations[selectedPatient.patient_id] ?? []
     : [];
   const patientExams = selectedPatient
@@ -609,13 +611,13 @@ export default function App() {
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               className="lg:hidden p-1.5 text-slate-600 hover:text-slate-900 border border-slate-200 rounded-md"
-              aria-label="Mở danh sách bệnh nhân"
+              aria-label="Má»Ÿ danh sÃ¡ch bá»‡nh nhÃ¢n"
             >
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-2 text-sm min-w-0">
               <span className="text-slate-400 hidden sm:inline whitespace-nowrap">
-                {mainView === 'patients' ? 'Quản lý bệnh nhân' : 'Giám sát lâm sàng'}
+                {mainView === 'patients' ? 'Quáº£n lÃ½ bá»‡nh nhÃ¢n' : 'GiÃ¡m sÃ¡t lÃ¢m sÃ ng'}
               </span>
               <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
                 /
@@ -629,7 +631,7 @@ export default function App() {
               type="button"
               onClick={handleToggleSimulation}
               disabled={simBusy}
-              title="Bật/tắt tự động sinh dữ liệu sinh tồn trên server"
+              title="Báº­t/táº¯t tá»± Ä‘á»™ng sinh dá»¯ liá»‡u sinh tá»“n trÃªn server"
               className={`inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-medium border rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 simRunning
                   ? 'text-emerald-800 bg-emerald-50 border-emerald-200 hover:bg-emerald-100'
@@ -643,28 +645,28 @@ export default function App() {
               />
               {simRunning ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
               <span className="hidden md:inline">
-                {simRunning ? `Tự động (${simTotal})` : 'Đã tạm dừng'}
+                {simRunning ? `Tá»± Ä‘á»™ng (${simTotal})` : 'ÄÃ£ táº¡m dá»«ng'}
               </span>
             </button>
             <button
               type="button"
               onClick={handleSimulateNormal}
               disabled={simBusy}
-              title="Đưa các chỉ số sinh tồn của bệnh nhân về ngưỡng bình thường"
+              title="ÄÆ°a cÃ¡c chá»‰ sá»‘ sinh tá»“n cá»§a bá»‡nh nhÃ¢n vá» ngÆ°á»¡ng bÃ¬nh thÆ°á»ng"
               className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-medium text-teal-800 bg-teal-50 border border-teal-200 hover:bg-teal-100 rounded-md transition-colors whitespace-nowrap shrink-0"
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Giả lập bình thường</span>
+              <span className="hidden sm:inline">Giáº£ láº­p bÃ¬nh thÆ°á»ng</span>
             </button>
             <button
               type="button"
               onClick={handleSimulateAbnormal}
               disabled={simBusy}
-              title="Bơm ngay 1 lượt đo bất thường qua Lớp 1 → Lớp 2 → Lớp 3"
+              title="BÆ¡m ngay 1 lÆ°á»£t Ä‘o báº¥t thÆ°á»ng qua Lá»›p 1 â†’ Lá»›p 2 â†’ Lá»›p 3"
               className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 hover:bg-amber-100 rounded-md transition-colors whitespace-nowrap shrink-0"
             >
               <AlertTriangle className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Giả lập bất thường</span>
+              <span className="hidden sm:inline">Giáº£ láº­p báº¥t thÆ°á»ng</span>
             </button>
             <button
               type="button"
@@ -672,7 +674,7 @@ export default function App() {
               className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 border border-slate-200 hover:bg-slate-50 rounded-md transition-colors whitespace-nowrap shrink-0"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">Làm mới</span>
+              <span className="hidden sm:inline">LÃ m má»›i</span>
             </button>
             <button
               type="button"
@@ -680,7 +682,7 @@ export default function App() {
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 rounded-md transition-colors whitespace-nowrap shrink-0"
             >
               <UserPlus className="w-3.5 h-3.5" />
-              Tiếp nhận bệnh nhân
+              Tiáº¿p nháº­n bá»‡nh nhÃ¢n
             </button>
           </div>
         </header>
@@ -708,7 +710,7 @@ export default function App() {
                 onClick={() => fetchState()}
                 className="px-4 py-2 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 rounded-md"
               >
-                Thử kết nối lại
+                Thá»­ káº¿t ná»‘i láº¡i
               </button>
             </div>
           ) : mainView === 'alerts' && state ? (
@@ -730,6 +732,8 @@ export default function App() {
               onSubmitReading={handleSubmitReading}
               onReplay={handleReplay}
             />
+          ) : mainView === 'evaluation' ? (
+            <EvaluationView />
           ) : selectedPatient ? (
             <>
               {/* Patient Clinical Identity Header */}
@@ -741,14 +745,14 @@ export default function App() {
                         {selectedPatient.full_name}
                       </h2>
                       <span className="text-xs font-mono-tabular text-slate-500">
-                        {selectedPatient.patient_id} · {selectedPatient.age} tuổi ·{' '}
+                        {selectedPatient.patient_id} Â· {selectedPatient.age} tuá»•i Â·{' '}
                         {sexLabel(selectedPatient.sex)}
-                        {selectedPatient.blood_type ? ` · Nhóm máu ${selectedPatient.blood_type}` : ''}
-                        {selectedPatient.room ? ` · ${selectedPatient.room}` : ''}
+                        {selectedPatient.blood_type ? ` Â· NhÃ³m mÃ¡u ${selectedPatient.blood_type}` : ''}
+                        {selectedPatient.room ? ` Â· ${selectedPatient.room}` : ''}
                       </span>
                     </div>
                     <p className="text-sm text-slate-600 leading-relaxed">
-                      {selectedPatient.medical_notes || 'Chưa ghi nhận tiền sử bệnh lý đặc biệt.'}
+                      {selectedPatient.medical_notes || 'ChÆ°a ghi nháº­n tiá»n sá»­ bá»‡nh lÃ½ Ä‘áº·c biá»‡t.'}
                     </p>
                   </div>
 
@@ -761,7 +765,7 @@ export default function App() {
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 border border-slate-200 hover:bg-slate-50 rounded-md transition-colors whitespace-nowrap shrink-0"
                     >
                       <Activity className="w-3.5 h-3.5 text-teal-700" />
-                      Ghi nhận sinh tồn
+                      Ghi nháº­n sinh tá»“n
                     </button>
                     <button
                       type="button"
@@ -769,7 +773,7 @@ export default function App() {
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 rounded-md transition-colors whitespace-nowrap shrink-0"
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      Đơn thuốc trực tuyến
+                      ÄÆ¡n thuá»‘c trá»±c tuyáº¿n
                     </button>
                   </div>
                 </div>
@@ -784,10 +788,10 @@ export default function App() {
                     )}
                     {selectedPatient.allergies && selectedPatient.allergies.length > 0 ? (
                       <span className="font-medium text-red-700">
-                        Dị ứng: {selectedPatient.allergies.join(', ')}
+                        Dá»‹ á»©ng: {selectedPatient.allergies.join(', ')}
                       </span>
                     ) : (
-                      <span>Chưa ghi nhận dị ứng thuốc</span>
+                      <span>ChÆ°a ghi nháº­n dá»‹ á»©ng thuá»‘c</span>
                     )}
                   </div>
 
@@ -795,7 +799,7 @@ export default function App() {
                     <div className="inline-flex items-center gap-1.5 text-slate-600">
                       <Phone className="w-3.5 h-3.5 text-teal-700 shrink-0" />
                       <span>
-                        Người chăm sóc: <strong className="font-medium text-slate-800">{selectedPatient.caregiver.name}</strong> ({selectedPatient.caregiver.relationship}) ·{' '}
+                        NgÆ°á»i chÄƒm sÃ³c: <strong className="font-medium text-slate-800">{selectedPatient.caregiver.name}</strong> ({selectedPatient.caregiver.relationship}) Â·{' '}
                         <span className="font-mono-tabular">{selectedPatient.caregiver.phone}</span>
                       </span>
                     </div>
@@ -809,19 +813,19 @@ export default function App() {
                   [
                     {
                       id: 'vitals',
-                      label: `Tổng quan & Sinh tồn (${patientEvaluations.length})`,
+                      label: `Tá»•ng quan & Sinh tá»“n (${patientEvaluations.length})`,
                     },
                     {
                       id: 'exams',
-                      label: `Lịch sử khám bệnh (${patientExams.length})`,
+                      label: `Lá»‹ch sá»­ khÃ¡m bá»‡nh (${patientExams.length})`,
                     },
                     {
                       id: 'prescriptions',
-                      label: `Đơn thuốc trực tuyến (${patientPrescriptions.length})`,
+                      label: `ÄÆ¡n thuá»‘c trá»±c tuyáº¿n (${patientPrescriptions.length})`,
                     },
                     {
                       id: 'profile',
-                      label: 'Ngưỡng cá nhân & Hồ sơ',
+                      label: 'NgÆ°á»¡ng cÃ¡ nhÃ¢n & Há»“ sÆ¡',
                     },
                   ] as const
                 ).map((tab) => (
@@ -899,3 +903,7 @@ export default function App() {
     </div>
   );
 }
+
+
+
+

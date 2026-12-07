@@ -1,4 +1,4 @@
-export type SeverityLevel = 'NORMAL' | 'WARNING' | 'CRITICAL' | 'UNKNOWN_THRESHOLD';
+﻿export type SeverityLevel = 'NORMAL' | 'WARNING' | 'CRITICAL' | 'UNKNOWN_THRESHOLD';
 export type RiskLevel = 'LOW' | 'MODERATE' | 'HIGH' | 'CRITICAL';
 export type EngineType = 'rules_only' | 'local_ai' | 'local_ai_fallback' | 'gemini+guardrails';
 export type AlertStatus = 'NOTIFIED' | 'ACK' | 'RESOLVED';
@@ -221,4 +221,79 @@ export interface ClinicalState {
   examinations: Record<string, ExaminationRecord[]>;
   prescriptions: Record<string, PrescriptionRecord[]>;
   config: SystemConfig;
+}
+
+export interface EvalConfusionMatrix {
+  tp: number;
+  fp: number;
+  tn: number;
+  fn: number;
+}
+
+export interface EvalMetricsResult {
+  precision: number;
+  recall: number;
+  f1: number;
+  accuracy: number;
+  support_positive: number;
+  support_negative: number;
+  confusion: EvalConfusionMatrix;
+}
+
+export interface EvalMethodResult {
+  method: 'rule_based' | 'ml_only' | 'hybrid_safety_or';
+  display_name: string;
+  description: string;
+  metrics: EvalMetricsResult;
+  threshold?: number;
+  notes: string[];
+}
+
+export interface EvaluationRunResult {
+  run_id: string;
+  generated_at: string;
+  dataset_meta: {
+    name: string;
+    seed: number;
+    generated_at: string;
+    total_samples: number;
+    positive_samples: number;
+    negative_samples: number;
+    scenarios: Record<string, number>;
+    split: {
+      train_ratio: number;
+      test_ratio: number;
+      train_sequences: number;
+      test_sequences: number;
+      train_samples: number;
+      test_samples: number;
+    };
+    metric_keys: string[];
+    label_definition: string;
+  };
+  methods: EvalMethodResult[];
+  comparison_table: Array<{
+    method: string;
+    precision: number;
+    recall: number;
+    f1: number;
+    tp: number;
+    fp: number;
+    tn: number;
+    fn: number;
+  }>;
+  config: {
+    seed: number;
+    train_ratio: number;
+    ml: {
+      model: string;
+      learning_rate: number;
+      epochs: number;
+      l2: number;
+      decision_threshold: number;
+      features: string[];
+    };
+    hybrid: { formula: string };
+  };
+  disclaimer: string;
 }
