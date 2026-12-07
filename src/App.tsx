@@ -82,7 +82,7 @@ export default function App() {
     try {
       const res = await fetch('/api/state');
       if (!res.ok) {
-        throw new Error(`Lá»—i mÃ¡y chá»§ (${res.status})`);
+        throw new Error(`Lỗi máy chủ (${res.status})`);
       }
       const data = (await res.json()) as ClinicalState;
       setState(data);
@@ -93,7 +93,7 @@ export default function App() {
       );
     } catch (err) {
       setLoadError(
-        err instanceof Error ? err.message : 'KhÃ´ng thá»ƒ káº¿t ná»‘i mÃ¡y chá»§ quáº£n lÃ½ bá»‡nh nhÃ¢n.'
+        err instanceof Error ? err.message : 'Không thể kết nối máy chủ quản lý bệnh nhân.'
       );
     } finally {
       setLoading(false);
@@ -231,7 +231,7 @@ export default function App() {
       body: JSON.stringify(input),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Táº¡o bá»‡nh nhÃ¢n tháº¥t báº¡i.');
+    if (!res.ok) throw new Error(data.error || 'Tạo bệnh nhân thất bại.');
     await fetchState(true);
     setSelectedPatientId(data.patient.patient_id);
     setMainView('patients');
@@ -245,7 +245,7 @@ export default function App() {
       body: JSON.stringify(patch),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Cáº­p nháº­t bá»‡nh nhÃ¢n tháº¥t báº¡i.');
+    if (!res.ok) throw new Error(data.error || 'Cập nhật bệnh nhân thất bại.');
     await fetchState(true);
   };
 
@@ -272,7 +272,7 @@ export default function App() {
       }
     );
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'LÆ°u phiáº¿u khÃ¡m tháº¥t báº¡i.');
+    if (!res.ok) throw new Error(data.error || 'Lưu phiếu khám thất bại.');
     await fetchState(true);
   };
 
@@ -295,7 +295,7 @@ export default function App() {
       }
     );
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'KÃª Ä‘Æ¡n thuá»‘c tháº¥t báº¡i.');
+    if (!res.ok) throw new Error(data.error || 'Kê đơn thuốc thất bại.');
     setHighlightedRxId(data.prescription.rx_id);
     await fetchState(true);
   };
@@ -318,7 +318,7 @@ export default function App() {
       body: JSON.stringify(patch),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Cáº­p nháº­t Ä‘Æ¡n thuá»‘c tháº¥t báº¡i.');
+    if (!res.ok) throw new Error(data.error || 'Cập nhật đơn thuốc thất bại.');
     setHighlightedRxId(rxId);
     await fetchState(true);
   };
@@ -330,7 +330,7 @@ export default function App() {
       body: JSON.stringify({ actor }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'XÃ¡c nháº­n cáº¥p phÃ¡t tháº¥t báº¡i.');
+    if (!res.ok) throw new Error(data.error || 'Xác nhận cấp phát thất bại.');
     await fetchState(true);
   };
 
@@ -359,7 +359,7 @@ export default function App() {
       body: JSON.stringify(reading),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Gá»­i lÆ°á»£t Ä‘o tháº¥t báº¡i.');
+    if (!res.ok) throw new Error(data.error || 'Gửi lượt đo thất bại.');
     await fetchState(true);
     return data;
   };
@@ -371,7 +371,7 @@ export default function App() {
       body: JSON.stringify({ source }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Replay tháº¥t báº¡i.');
+    if (!res.ok) throw new Error(data.error || 'Replay thất bại.');
     await fetchState(true);
     return data;
   };
@@ -387,7 +387,7 @@ export default function App() {
           type="button"
           onClick={() => setMobileMenuOpen(false)}
           className="lg:hidden p-1 text-slate-500 hover:text-slate-900"
-          aria-label="ÄÃ³ng menu"
+          aria-label="Đóng menu"
         >
           <X className="w-5 h-5" />
         </button>
@@ -409,7 +409,7 @@ export default function App() {
         >
           <span className="inline-flex items-center gap-2.5">
             <Users className="w-4 h-4 shrink-0" />
-            Há»“ sÆ¡ bá»‡nh nhÃ¢n
+            Hồ sơ bệnh nhân
           </span>
           <span className="font-mono-tabular text-xs text-slate-500">
             {state?.patients.length ?? 0}
@@ -430,7 +430,7 @@ export default function App() {
         >
           <span className="inline-flex items-center gap-2.5">
             <Bell className="w-4 h-4 shrink-0" />
-            HÃ ng Ä‘á»£i cáº£nh bÃ¡o
+            Hàng đợi cảnh báo
           </span>
           <span
             className={`font-mono-tabular text-xs font-semibold ${
@@ -455,7 +455,7 @@ export default function App() {
         >
           <span className="inline-flex items-center gap-2.5">
             <Cpu className="w-4 h-4 shrink-0" />
-            MÃ´ phá»ng IoT & AI
+            Mô phỏng IoT & AI
           </span>
         </button>
       </nav>
@@ -468,16 +468,16 @@ export default function App() {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="TÃ¬m tÃªn, mÃ£ BN, phÃ²ng..."
+            placeholder="Tìm tên, mã BN, phòng..."
             className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md focus:outline-none focus:bg-white focus:border-teal-600"
           />
         </div>
         <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-md">
           {(
             [
-              { id: 'ALL', label: 'Táº¥t cáº£' },
-              { id: 'CRITICAL', label: 'Nguy ká»‹ch' },
-              { id: 'WARNING', label: 'Cáº£nh bÃ¡o' },
+              { id: 'ALL', label: 'Tất cả' },
+              { id: 'CRITICAL', label: 'Nguy kịch' },
+              { id: 'WARNING', label: 'Cảnh báo' },
             ] as const
           ).map((f) => (
             <button
@@ -500,7 +500,7 @@ export default function App() {
       <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
         {filteredPatients.length === 0 ? (
           <div className="p-6 text-center text-xs text-slate-500">
-            KhÃ´ng tÃ¬m tháº¥y bá»‡nh nhÃ¢n phÃ¹ há»£p.
+            Không tìm thấy bệnh nhân phù hợp.
           </div>
         ) : (
           filteredPatients.map((p) => {
@@ -529,7 +529,7 @@ export default function App() {
                 </div>
                 <div className="mt-1 flex items-center justify-between text-[11px] text-slate-500">
                   <span className="truncate font-mono-tabular">
-                    {p.patient_id} Â· {p.room ?? 'Ngoáº¡i trÃº'}
+                    {p.patient_id}  ·  {p.room ?? 'Ngoại trú'}
                   </span>
                   <span className="font-mono-tabular shrink-0">{riskScore}/100</span>
                 </div>
@@ -543,7 +543,7 @@ export default function App() {
       {state && (
         <div className="p-3.5 border-t border-slate-200 bg-slate-50/70 space-y-2 text-xs">
           <div className="flex items-center justify-between">
-            <span className="font-medium text-slate-700">Gemini Lá»›p 3</span>
+            <span className="font-medium text-slate-700">Gemini Lớp 3</span>
             <button
               type="button"
               onClick={handleToggleGemini}
@@ -553,11 +553,11 @@ export default function App() {
                   : 'border-slate-300 bg-white text-slate-700'
               }`}
             >
-              {state.config.use_gemini ? 'Äang báº­t' : 'ÄÃ£ táº¯t'}
+              {state.config.use_gemini ? 'Đang bật' : 'Đã tắt'}
             </button>
           </div>
           <div className="text-[11px] text-slate-500 font-mono-tabular truncate">
-            {state.config.model} Â· {state.config.gemini_available ? 'API sáºµn sÃ ng' : 'Local AI Fallback'}
+            {state.config.model}  ·  {state.config.gemini_available ? 'API sẵn sàng' : 'Local AI Fallback'}
           </div>
         </div>
       )}
@@ -611,13 +611,13 @@ const patientEvaluations = selectedPatient
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               className="lg:hidden p-1.5 text-slate-600 hover:text-slate-900 border border-slate-200 rounded-md"
-              aria-label="Má»Ÿ danh sÃ¡ch bá»‡nh nhÃ¢n"
+              aria-label="Mở danh sách bệnh nhân"
             >
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-2 text-sm min-w-0">
               <span className="text-slate-400 hidden sm:inline whitespace-nowrap">
-                {mainView === 'patients' ? 'Quáº£n lÃ½ bá»‡nh nhÃ¢n' : 'GiÃ¡m sÃ¡t lÃ¢m sÃ ng'}
+                {mainView === 'patients' ? 'Quản lý bệnh nhân' : 'Giám sát sinh tồn'}
               </span>
               <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
                 /
@@ -631,7 +631,7 @@ const patientEvaluations = selectedPatient
               type="button"
               onClick={handleToggleSimulation}
               disabled={simBusy}
-              title="Báº­t/táº¯t tá»± Ä‘á»™ng sinh dá»¯ liá»‡u sinh tá»“n trÃªn server"
+              title="Bật/tắt tự động sinh dữ liệu sinh tồn trên server"
               className={`inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-medium border rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 simRunning
                   ? 'text-emerald-800 bg-emerald-50 border-emerald-200 hover:bg-emerald-100'
@@ -645,28 +645,28 @@ const patientEvaluations = selectedPatient
               />
               {simRunning ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
               <span className="hidden md:inline">
-                {simRunning ? `Tá»± Ä‘á»™ng (${simTotal})` : 'ÄÃ£ táº¡m dá»«ng'}
+                {simRunning ? `Tự động (${simTotal})` : 'Đã tạm dừng'}
               </span>
             </button>
             <button
               type="button"
               onClick={handleSimulateNormal}
               disabled={simBusy}
-              title="ÄÆ°a cÃ¡c chá»‰ sá»‘ sinh tá»“n cá»§a bá»‡nh nhÃ¢n vá» ngÆ°á»¡ng bÃ¬nh thÆ°á»ng"
+              title="Đưa các chỉ số sinh tồn của bệnh nhân về mức bình thường"
               className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-medium text-teal-800 bg-teal-50 border border-teal-200 hover:bg-teal-100 rounded-md transition-colors whitespace-nowrap shrink-0"
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Giáº£ láº­p bÃ¬nh thÆ°á»ng</span>
+              <span className="hidden sm:inline">Giả lập bình thường</span>
             </button>
             <button
               type="button"
               onClick={handleSimulateAbnormal}
               disabled={simBusy}
-              title="BÆ¡m ngay 1 lÆ°á»£t Ä‘o báº¥t thÆ°á»ng qua Lá»›p 1 â†’ Lá»›p 2 â†’ Lá»›p 3"
+              title="Bấm ngay 1 lượt đo bất thường qua Lớp 1 → Lớp 2 → Lớp 3"
               className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 hover:bg-amber-100 rounded-md transition-colors whitespace-nowrap shrink-0"
             >
               <AlertTriangle className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Giáº£ láº­p báº¥t thÆ°á»ng</span>
+              <span className="hidden sm:inline">Giả lập bất thường</span>
             </button>
             <button
               type="button"
@@ -674,7 +674,7 @@ const patientEvaluations = selectedPatient
               className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 border border-slate-200 hover:bg-slate-50 rounded-md transition-colors whitespace-nowrap shrink-0"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">LÃ m má»›i</span>
+              <span className="hidden sm:inline">Làm mới</span>
             </button>
             <button
               type="button"
@@ -682,7 +682,7 @@ const patientEvaluations = selectedPatient
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 rounded-md transition-colors whitespace-nowrap shrink-0"
             >
               <UserPlus className="w-3.5 h-3.5" />
-              Tiáº¿p nháº­n bá»‡nh nhÃ¢n
+              Tiếp nhận bệnh nhân
             </button>
           </div>
         </header>
@@ -710,7 +710,7 @@ const patientEvaluations = selectedPatient
                 onClick={() => fetchState()}
                 className="px-4 py-2 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 rounded-md"
               >
-                Thá»­ káº¿t ná»‘i láº¡i
+                Thử kết nối lại
               </button>
             </div>
           ) : mainView === 'alerts' && state ? (
@@ -745,14 +745,14 @@ const patientEvaluations = selectedPatient
                         {selectedPatient.full_name}
                       </h2>
                       <span className="text-xs font-mono-tabular text-slate-500">
-                        {selectedPatient.patient_id} Â· {selectedPatient.age} tuá»•i Â·{' '}
+                        {selectedPatient.patient_id}  ·  {selectedPatient.age} tuổi  · {' '}
                         {sexLabel(selectedPatient.sex)}
-                        {selectedPatient.blood_type ? ` Â· NhÃ³m mÃ¡u ${selectedPatient.blood_type}` : ''}
-                        {selectedPatient.room ? ` Â· ${selectedPatient.room}` : ''}
+                        {selectedPatient.blood_type ? ` · Nhóm máu ${selectedPatient.blood_type}` : ''}
+                        {selectedPatient.room ? `  ·  ${selectedPatient.room}` : ''}
                       </span>
                     </div>
                     <p className="text-sm text-slate-600 leading-relaxed">
-                      {selectedPatient.medical_notes || 'ChÆ°a ghi nháº­n tiá»n sá»­ bá»‡nh lÃ½ Ä‘áº·c biá»‡t.'}
+                      {selectedPatient.medical_notes || 'Chưa ghi nhận tiền sử bệnh lý đặc biệt.'}
                     </p>
                   </div>
 
@@ -765,7 +765,7 @@ const patientEvaluations = selectedPatient
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 border border-slate-200 hover:bg-slate-50 rounded-md transition-colors whitespace-nowrap shrink-0"
                     >
                       <Activity className="w-3.5 h-3.5 text-teal-700" />
-                      Ghi nháº­n sinh tá»“n
+                      Ghi nhận sinh tồn
                     </button>
                     <button
                       type="button"
@@ -773,7 +773,7 @@ const patientEvaluations = selectedPatient
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 rounded-md transition-colors whitespace-nowrap shrink-0"
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      ÄÆ¡n thuá»‘c trá»±c tuyáº¿n
+                      Đơn thuốc trực tuyến
                     </button>
                   </div>
                 </div>
@@ -788,10 +788,10 @@ const patientEvaluations = selectedPatient
                     )}
                     {selectedPatient.allergies && selectedPatient.allergies.length > 0 ? (
                       <span className="font-medium text-red-700">
-                        Dá»‹ á»©ng: {selectedPatient.allergies.join(', ')}
+                        Dị ứng: {selectedPatient.allergies.join(', ')}
                       </span>
                     ) : (
-                      <span>ChÆ°a ghi nháº­n dá»‹ á»©ng thuá»‘c</span>
+                      <span>Chưa ghi nhận dị ứng thuốc</span>
                     )}
                   </div>
 
@@ -799,7 +799,7 @@ const patientEvaluations = selectedPatient
                     <div className="inline-flex items-center gap-1.5 text-slate-600">
                       <Phone className="w-3.5 h-3.5 text-teal-700 shrink-0" />
                       <span>
-                        NgÆ°á»i chÄƒm sÃ³c: <strong className="font-medium text-slate-800">{selectedPatient.caregiver.name}</strong> ({selectedPatient.caregiver.relationship}) Â·{' '}
+                        Người chăm sóc: <strong className="font-medium text-slate-800">{selectedPatient.caregiver.name}</strong> ({selectedPatient.caregiver.relationship})  · {' '}
                         <span className="font-mono-tabular">{selectedPatient.caregiver.phone}</span>
                       </span>
                     </div>
@@ -813,19 +813,19 @@ const patientEvaluations = selectedPatient
                   [
                     {
                       id: 'vitals',
-                      label: `Tá»•ng quan & Sinh tá»“n (${patientEvaluations.length})`,
+                      label: `Tổng quan & Sinh tồn (${patientEvaluations.length})`,
                     },
                     {
                       id: 'exams',
-                      label: `Lá»‹ch sá»­ khÃ¡m bá»‡nh (${patientExams.length})`,
+                      label: `Lịch sử khám bệnh (${patientExams.length})`,
                     },
                     {
                       id: 'prescriptions',
-                      label: `ÄÆ¡n thuá»‘c trá»±c tuyáº¿n (${patientPrescriptions.length})`,
+                      label: `Đơn thuốc trực tuyến (${patientPrescriptions.length})`,
                     },
                     {
                       id: 'profile',
-                      label: 'NgÆ°á»¡ng cÃ¡ nhÃ¢n & Há»“ sÆ¡',
+                      label: 'Người cá nhân & Hồ sơ',
                     },
                   ] as const
                 ).map((tab) => (
