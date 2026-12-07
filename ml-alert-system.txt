@@ -1,7 +1,0 @@
-ml-alert-system/
-├── data/
-│   └── metrics.csv          # Lưu lịch sử chỉ số (hoặc thay bằng Database)
-├── models/                  # Chứa file .joblib sau khi train
-├── config.json              # Lưu ngưỡng cảnh báo và thông tin Bot
-├── train.py                 # Script huấn luyện mô hình ML
-└── monitor.py               # Worker chạy ngầm kiểm tra và gửi cảnh báo

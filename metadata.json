@@ -1,0 +1,6 @@
+{
+  "name": "VitalCare — Quản lý Bệnh nhân",
+  "description": "Hệ thống quản lý hồ sơ bệnh nhân, giám sát sinh tồn 3 lớp, theo dõi lịch sử khám bệnh và cập nhật đơn thuốc trực tuyến.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
