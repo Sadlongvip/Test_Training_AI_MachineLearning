@@ -33,3 +33,6 @@
 - UI/domain text is primarily Vietnamese; preserve terminology/labels when editing user-facing flows.
 - `vite.config.ts` includes a custom `copy-unbundled-src-assets` build plugin that copies `src/assets` into `dist/src/assets` so `/src/assets/...` URLs resolve in prod—keep it.
 - README is a minimal AI Studio template; trust `package.json`/code for actual behavior. No Cursor/Copilot instruction files or CI workflows exist in this repo.
+
+## Fonts
+- Make sure you use right font (Time new Roman). Don't let font get glitch or error. 
