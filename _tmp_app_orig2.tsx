@@ -25,20 +25,20 @@ import type {
   PrescriptionStatus,
   SeverityLevel,
   VisitType,
-} from './types/clinical.ts';
+} from './src/types/clinical.ts';
 import {
   severityLabel,
   severityTextColor,
   sexLabel,
-} from './utils/formatters.ts';
-import { VitalsOverviewTab } from './components/VitalsOverviewTab.tsx';
-import { ExamHistoryTab } from './components/ExamHistoryTab.tsx';
-import { PrescriptionsTab } from './components/PrescriptionsTab.tsx';
-import { PatientProfileTab } from './components/PatientProfileTab.tsx';
-import { AlertQueueView } from './components/AlertQueueView.tsx';
-import { IoTSimulatorView } from './components/IoTSimulatorView.tsx';
-import { EvaluationView } from './components/EvaluationView.tsx';
-import { NewPatientModal } from './components/NewPatientModal.tsx';
+} from './src/utils/formatters.ts';
+import { VitalsOverviewTab } from './src/components/VitalsOverviewTab.tsx';
+import { ExamHistoryTab } from './src/components/ExamHistoryTab.tsx';
+import { PrescriptionsTab } from './src/components/PrescriptionsTab.tsx';
+import { PatientProfileTab } from './src/components/PatientProfileTab.tsx';
+import { AlertQueueView } from './src/components/AlertQueueView.tsx';
+import { IoTSimulatorView } from './src/components/IoTSimulatorView.tsx';
+import { EvaluationView } from './src/components/EvaluationView.tsx';
+import { NewPatientModal } from './src/components/NewPatientModal.tsx';
 
 type MainView = 'patients' | 'alerts' | 'simulator' | 'evaluation';
 type PatientTab = 'vitals' | 'exams' | 'prescriptions' | 'profile';
