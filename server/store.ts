@@ -1,33 +1,170 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { ALERT_NEXT_STATUS } from '../src/types/clinical.ts';
 import type {
+  AlertStatus,
   AlertTicket,
   ClinicalState,
   Evaluation,
-  ExaminationRecord,
   InputReading,
+  LocalAnomaly,
+  NewPatientInput,
   Patient,
-  PrescriptionMedication,
-  PrescriptionRecord,
-  PrescriptionStatus,
 } from '../src/types/clinical.ts';
 import {
-  DEFAULT_MODEL,
+  buildLocalHealthCheck,
+  buildAlertEscalation,
+  computeLocalAnomaly,
   createAlertTicketIfNeeded,
-  evaluateReadingWithPipeline,
-  isGeminiAvailable,
+  evaluateReadingLocally,
+  evaluateSimulatedReadingWithGemini,
 } from './pipeline.ts';
+import { getGeminiConfig, setGeminiEnabled } from './gemini.ts';
+import { MONITORING_CONFIG } from './monitoringConfig.ts';
 import {
   REPLAY_CSV_BATCH,
   REPLAY_JSON_BATCH,
-  SEED_EXAMINATIONS,
   SEED_INITIAL_READINGS,
   SEED_PATIENTS,
-  SEED_PRESCRIPTIONS,
 } from './seedData.ts';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const STATE_FILE = path.resolve(DATA_DIR, 'clinical-state.json');
+const LEGACY_BACKUP_FILE = `${STATE_FILE}.pre-anacare.bak`;
+const LEGACY_DEMO_ROOMS: Record<string, string> = {
+  P001: 'Lão khoa - Giường 01',
+  P002: 'Tim mạch - Giường 04',
+  P003: 'Hô hấp - Giường 07',
+  P004: 'Nội tổng hợp - Giường 12',
+};
+
+function loadState(): ClinicalState | undefined {
+  const raw = fs.readFileSync(STATE_FILE, 'utf-8');
+  let parsed: ClinicalState & { examinations?: unknown; prescriptions?: unknown };
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    if (err instanceof SyntaxError) return undefined;
+    throw err;
+  }
+  if (!parsed || !Array.isArray(parsed.patients) || !parsed.patients.length) return undefined;
+
+  if ('examinations' in parsed || 'prescriptions' in parsed) {
+    if (!fs.existsSync(LEGACY_BACKUP_FILE)) {
+      fs.writeFileSync(LEGACY_BACKUP_FILE, raw, { encoding: 'utf-8', flag: 'wx', mode: 0o600 });
+    } else if (fs.readFileSync(LEGACY_BACKUP_FILE, 'utf-8') !== raw) {
+      throw new Error('Bản sao trạng thái trước ANACARE khác dữ liệu hiện tại. Hãy lưu riêng bản sao trước khi chuyển đổi.');
+    }
+    delete parsed.examinations;
+    delete parsed.prescriptions;
+  }
+  for (const patient of parsed.patients) {
+    if (patient.room && patient.room === LEGACY_DEMO_ROOMS[patient.patient_id]) {
+      patient.room = SEED_PATIENTS.find((seed) => seed.patient_id === patient.patient_id)?.room ?? patient.room;
+    }
+  }
+  migrateLegacyAnomalyData(parsed);
+  parsed.alerts = parsed.alerts.map((previous) => {
+    const alert = migrateLegacyAlert(previous);
+    const { target, next_tier_target } = buildAlertEscalation(alert.severity);
+    return {
+      ...alert,
+      room: alert.room && alert.room === LEGACY_DEMO_ROOMS[alert.patient_id]
+        ? SEED_PATIENTS.find((seed) => seed.patient_id === alert.patient_id)?.room ?? alert.room
+        : alert.room,
+      escalation: {
+        ...alert.escalation,
+        target,
+        next_tier_target,
+      },
+    };
+  });
+  parsed.config = createDefaultConfig();
+  return parsed;
+}
+
+export class AlertWorkflowError extends Error {
+  readonly statusCode: 400 | 404 | 409;
+
+  constructor(statusCode: 400 | 404 | 409, message: string) {
+    super(message);
+    this.statusCode = statusCode;
+  }
+}
+
+function requireAlertActor(actor: unknown): string {
+  if (typeof actor !== 'string' || !actor.trim()) {
+    throw new AlertWorkflowError(400, 'Nhập tên người thao tác.');
+  }
+  return actor.trim();
+}
+
+function migrateLegacyAlert(alert: AlertTicket): AlertTicket {
+  const status = (alert as { status: AlertStatus | 'NOTIFIED' | 'ACK' }).status;
+  if (alert.closed_at !== undefined) return alert;
+
+  // The old resolve workflow could fabricate an ACK under this placeholder.
+  const hasNamedAck = Boolean(alert.ack_at && alert.ack_by && alert.ack_by !== 'Điều dưỡng trực');
+  return {
+    ...alert,
+    status: status === 'NOTIFIED' || status === 'ACK' ? 'NEW' : status,
+    ack_by: hasNamedAck ? alert.ack_by : null,
+    ack_at: hasNamedAck ? alert.ack_at : null,
+    outcome: null,
+    closed_at: null,
+    closed_by: null,
+  };
+}
+
+function createDefaultConfig(): ClinicalState['config'] {
+  return {
+    ...getGeminiConfig(),
+    cooldown_minutes: MONITORING_CONFIG.alerts.cooldown_minutes,
+  };
+}
+
+function migrateLegacyAnomalyData(state: ClinicalState) {
+  for (const [patientId, evaluations] of Object.entries(state.evaluations)) {
+    state.evaluations[patientId] = evaluations.map((item) => {
+      const { local_risk: legacy, ...evaluation } = item as Evaluation & {
+        local_risk?: Pick<LocalAnomaly, 'z_anomalies'> & {
+          risk_score: number;
+          risk_level: LocalAnomaly['attention_level'] | 'CRITICAL';
+        };
+      };
+      if (!legacy) return item;
+
+      const localAnomaly = computeLocalAnomaly(evaluation.metrics, evaluation.rule_result, []);
+      localAnomaly.anomaly_score = legacy.risk_score;
+      localAnomaly.attention_level = legacy.risk_level === 'CRITICAL' ? 'VERY_HIGH' : legacy.risk_level;
+      localAnomaly.z_anomalies = legacy.z_anomalies;
+      return {
+        ...evaluation,
+        local_anomaly: localAnomaly,
+        health_check: buildLocalHealthCheck(evaluation.rule_result, localAnomaly),
+        ai_error: evaluation.ai_error ? 'Lượt đo đã lưu sử dụng kết quả tại chỗ.' : null,
+        guardrails_applied: evaluation.guardrails_applied.length > 0
+          ? ['Lượt đo đã lưu có can thiệp hậu kiểm.'] : [],
+      };
+    });
+  }
+
+  state.alerts = state.alerts.map((item) => {
+    const { risk_score: legacyScore, ...alert } = item as AlertTicket & { risk_score?: number };
+    if (legacyScore === undefined) return item;
+
+    const evaluation = state.evaluations[alert.patient_id]?.find(
+      (reading) => reading.reading_id === alert.reading_id && reading.timestamp === alert.created_at
+    );
+    return {
+      ...alert,
+      anomaly_score: legacyScore,
+      gemini_note: undefined,
+      caregiver_message: evaluation?.health_check.caregiver_message ??
+        'Xem chi tiết các số đo trong cảnh báo đã lưu.',
+    };
+  });
+}
 
 class ClinicalStore {
   private state: ClinicalState | null = null;
@@ -41,20 +178,10 @@ class ClinicalStore {
     }
 
     if (fs.existsSync(STATE_FILE)) {
-      try {
-        const raw = fs.readFileSync(STATE_FILE, 'utf-8');
-        const parsed = JSON.parse(raw) as ClinicalState;
-        if (parsed && Array.isArray(parsed.patients) && parsed.patients.length > 0) {
-          parsed.config = {
-            ...parsed.config,
-            model: DEFAULT_MODEL,
-            gemini_available: isGeminiAvailable(),
-          };
-          this.state = parsed;
-          return this.state;
-        }
-      } catch {
-        // Re-seed if file is corrupted
+      const state = loadState();
+      if (state) {
+        this.state = state;
+        return state;
       }
     }
 
@@ -63,15 +190,7 @@ class ClinicalStore {
       patients: structuredClone(SEED_PATIENTS),
       evaluations: {},
       alerts: [],
-      examinations: structuredClone(SEED_EXAMINATIONS),
-      prescriptions: structuredClone(SEED_PRESCRIPTIONS),
-      config: {
-        model: DEFAULT_MODEL,
-        gemini_available: isGeminiAvailable(),
-        use_gemini: true,
-        cooldown_minutes: 5,
-        history_limit: 5,
-      },
+      config: createDefaultConfig(),
     };
 
     for (const p of initialState.patients) {
@@ -82,13 +201,11 @@ class ClinicalStore {
       const patient = initialState.patients.find((p) => p.patient_id === reading.patient_id);
       if (!patient) continue;
       const history = initialState.evaluations[patient.patient_id] ?? [];
-      const evaluation = await evaluateReadingWithPipeline({
+      const evaluation = evaluateReadingLocally({
         patient,
         rawReading: reading,
         history,
         seqFallback: ++this.seqCounter,
-        useGemini: false, // fast initial deterministic seed
-        historyLimit: initialState.config.history_limit,
       });
       history.push(evaluation);
       initialState.evaluations[patient.patient_id] = history;
@@ -102,16 +219,6 @@ class ClinicalStore {
       if (alertTicket) {
         initialState.alerts.unshift(alertTicket);
       }
-    }
-
-    // Mark the oldest alert on P001 as ACK to showcase workflow states
-    const olderAlert = initialState.alerts.find(
-      (a) => a.patient_id === 'P001' && a.severity === 'WARNING'
-    );
-    if (olderAlert) {
-      olderAlert.status = 'ACK';
-      olderAlert.ack_by = 'ĐD. Lê Thị Mai';
-      olderAlert.ack_at = '2026-12-06T09:20:00+07:00';
     }
 
     this.state = initialState;
@@ -129,21 +236,21 @@ class ClinicalStore {
 
   async getState(): Promise<ClinicalState> {
     const s = await this.init();
-    s.config.gemini_available = isGeminiAvailable();
+    Object.assign(s.config, getGeminiConfig());
     return s;
   }
 
   async updateConfig(patch: { use_gemini?: boolean }): Promise<ClinicalState['config']> {
     const s = await this.init();
     if (typeof patch.use_gemini === 'boolean') {
-      s.config.use_gemini = patch.use_gemini;
+      setGeminiEnabled(patch.use_gemini);
     }
-    s.config.gemini_available = isGeminiAvailable();
+    Object.assign(s.config, getGeminiConfig());
     this.persist();
     return s.config;
   }
 
-  async createPatient(input: Omit<Patient, 'patient_id'> & { patient_id?: string }): Promise<Patient> {
+  async createPatient(input: NewPatientInput): Promise<Patient> {
     const s = await this.init();
     let id = (input.patient_id ?? '').trim().toUpperCase();
     if (!id) {
@@ -163,12 +270,10 @@ class ClinicalStore {
       allergies: Array.isArray(input.allergies) ? input.allergies : [],
       insurance_code: input.insurance_code ? String(input.insurance_code).trim() : undefined,
       caregiver: input.caregiver ?? null,
-      nguong_ca_nhan: input.nguong_ca_nhan,
+      nguong_ca_nhan: structuredClone(input.nguong_ca_nhan ?? MONITORING_CONFIG.default_patient_thresholds),
     };
     s.patients.push(newPatient);
     s.evaluations[id] = [];
-    s.examinations[id] = [];
-    s.prescriptions[id] = [];
     this.persist();
     return newPatient;
   }
@@ -195,7 +300,16 @@ class ClinicalStore {
     return patient;
   }
 
-  async ingestReading(rawReading: InputReading): Promise<{
+  ingestReading(rawReading: InputReading) {
+    return this.processReading(rawReading, false);
+  }
+
+  // Only call with synthetic measurements generated independently of patient data.
+  ingestSimulatedReading(rawReading: InputReading) {
+    return this.processReading(rawReading, true);
+  }
+
+  private async processReading(rawReading: InputReading, isSynthetic: boolean): Promise<{
     evaluation: Evaluation;
     alertTicket: AlertTicket | null;
     suppressedByCooldown: boolean;
@@ -210,14 +324,17 @@ class ClinicalStore {
     }
 
     const history = s.evaluations[patient.patient_id] ?? [];
-    const evaluation = await evaluateReadingWithPipeline({
+    const localEvaluation = evaluateReadingLocally({
       patient,
       rawReading,
       history,
       seqFallback: ++this.seqCounter,
-      useGemini: s.config.use_gemini,
-      historyLimit: s.config.history_limit,
     });
+    const isCritical = localEvaluation.rule_result.overall_severity === 'CRITICAL';
+    const useGemini = isSynthetic && getGeminiConfig().use_gemini;
+    const evaluation = useGemini && !isCritical
+      ? await evaluateSimulatedReadingWithGemini(localEvaluation)
+      : localEvaluation;
 
     history.push(evaluation);
     s.evaluations[patient.patient_id] = history;
@@ -233,6 +350,17 @@ class ClinicalStore {
       s.alerts.unshift(alertTicket);
     }
     this.persist();
+
+    if (isCritical && alertTicket && useGemini) {
+      void evaluateSimulatedReadingWithGemini(localEvaluation)
+        .then((result) => {
+          if (!result.gemini_note) return;
+          alertTicket.gemini_note = result.gemini_note;
+          this.persist();
+        })
+        .catch((err) => console.error(`Không thể bổ sung ghi chú Gemini cho ${alertTicket.alert_id}.`, err));
+    }
+
     return { evaluation, alertTicket, suppressedByCooldown };
   }
 
@@ -240,7 +368,7 @@ class ClinicalStore {
     const batch = source === 'csv' ? REPLAY_CSV_BATCH : REPLAY_JSON_BATCH;
     let count = 0;
     for (const item of batch) {
-      await this.ingestReading({
+      await this.ingestSimulatedReading({
         ...item,
         timestamp: new Date().toISOString(),
         reading_id: `${item.reading_id}_${Date.now().toString().slice(-4)}`,
@@ -250,211 +378,63 @@ class ClinicalStore {
     return { replayed: count };
   }
 
-  async ackAlert(alertId: string, actor?: string): Promise<AlertTicket> {
+  async ackAlert(alertId: string, actor: unknown): Promise<AlertTicket> {
     const s = await this.init();
     const alert = s.alerts.find((a) => a.alert_id === alertId);
-    if (!alert) throw new Error(`Không tìm thấy cảnh báo ${alertId}.`);
-    alert.status = 'ACK';
-    alert.ack_by = actor?.trim() || 'Điều dưỡng trực';
+    if (!alert) throw new AlertWorkflowError(404, `Không tìm thấy cảnh báo ${alertId}.`);
+    const actorName = requireAlertActor(actor);
+    if (alert.status === 'CLOSED') throw new AlertWorkflowError(409, 'Cảnh báo đã đóng.');
+    if (alert.ack_at) {
+      if (alert.ack_by === actorName) return alert;
+      throw new AlertWorkflowError(409, 'Cảnh báo đã được tiếp nhận.');
+    }
+    alert.ack_by = actorName;
     alert.ack_at = new Date().toISOString();
     this.persist();
     return alert;
   }
 
-  async resolveAlert(alertId: string, note?: string): Promise<AlertTicket> {
+  async setAlertStatus(
+    alertId: string,
+    input: { status?: unknown; note?: unknown; outcome?: unknown; actor?: unknown }
+  ): Promise<AlertTicket> {
     const s = await this.init();
     const alert = s.alerts.find((a) => a.alert_id === alertId);
-    if (!alert) throw new Error(`Không tìm thấy cảnh báo ${alertId}.`);
-    alert.status = 'RESOLVED';
-    if (!alert.ack_at) {
-      alert.ack_by = 'Điều dưỡng trực';
-      alert.ack_at = new Date().toISOString();
+    if (!alert) throw new AlertWorkflowError(404, `Không tìm thấy cảnh báo ${alertId}.`);
+    const { status, note, outcome, actor } = input;
+    if (status !== 'UNDER_REVIEW' && status !== 'IN_PROGRESS' && status !== 'RESOLVED' && status !== 'CLOSED') {
+      throw new AlertWorkflowError(400, 'Trạng thái cảnh báo không hợp lệ.');
     }
-    alert.resolved_at = new Date().toISOString();
-    if (note?.trim()) {
-      alert.resolution_note = note.trim();
+    if (status !== alert.status && status !== ALERT_NEXT_STATUS[alert.status]) {
+      throw new AlertWorkflowError(409, 'Cần thực hiện bước tiếp theo trong vòng đời cảnh báo.');
     }
+
+    if (status === 'CLOSED') {
+      if (outcome !== 'CONFIRMED' && outcome !== 'FALSE_ALARM') {
+        throw new AlertWorkflowError(400, 'Chọn Xác nhận hoặc Báo nhầm để đóng cảnh báo.');
+      }
+      const actorName = requireAlertActor(actor);
+      if (alert.status === 'CLOSED') {
+        if (alert.outcome === outcome && alert.closed_by === actorName) return alert;
+        throw new AlertWorkflowError(409, 'Cảnh báo đã đóng.');
+      }
+      alert.outcome = outcome;
+      alert.closed_by = actorName;
+      alert.closed_at = new Date().toISOString();
+    } else if (status === alert.status) {
+      return alert;
+    } else if (status === 'RESOLVED') {
+      if (note !== undefined && typeof note !== 'string') {
+        throw new AlertWorkflowError(400, 'Ghi chú xử lý phải là văn bản.');
+      }
+      alert.resolved_at = new Date().toISOString();
+      alert.resolution_note = note?.trim() || undefined;
+    }
+    alert.status = status;
     this.persist();
     return alert;
   }
 
-  // Medical Examination History CRUD
-  async getExaminations(patientId: string): Promise<ExaminationRecord[]> {
-    const s = await this.init();
-    return s.examinations[patientId] ?? [];
-  }
-
-  async createExamination(
-    patientId: string,
-    input: Omit<ExaminationRecord, 'exam_id' | 'patient_id' | 'created_at'>
-  ): Promise<ExaminationRecord> {
-    const s = await this.init();
-    const patient = s.patients.find((p) => p.patient_id === patientId);
-    if (!patient) throw new Error(`Không tìm thấy bệnh nhân ${patientId}.`);
-
-    const now = new Date();
-    const dateStamp = now.toISOString().slice(0, 10).replace(/-/g, '');
-    const list = s.examinations[patientId] ?? [];
-    const exam: ExaminationRecord = {
-      ...input,
-      exam_id: `EX-${dateStamp}-${String(list.length + 1).padStart(2, '0')}`,
-      patient_id: patientId,
-      visit_date: input.visit_date || now.toISOString(),
-      created_at: now.toISOString(),
-    };
-    list.unshift(exam);
-    s.examinations[patientId] = list;
-    this.persist();
-    return exam;
-  }
-
-  // Online Prescription CRUD & Real-time Revision
-  async getPrescriptions(patientId: string): Promise<PrescriptionRecord[]> {
-    const s = await this.init();
-    return s.prescriptions[patientId] ?? [];
-  }
-
-  async createPrescription(
-    patientId: string,
-    input: {
-      exam_id?: string | null;
-      prescribed_by: string;
-      department: string;
-      diagnosis: string;
-      valid_until?: string | null;
-      clinical_notes: string;
-      medications: Omit<PrescriptionMedication, 'med_id'>[];
-    }
-  ): Promise<PrescriptionRecord> {
-    const s = await this.init();
-    const patient = s.patients.find((p) => p.patient_id === patientId);
-    if (!patient) throw new Error(`Không tìm thấy bệnh nhân ${patientId}.`);
-
-    const now = new Date();
-    const dateStamp = now.toISOString().slice(0, 10).replace(/-/g, '');
-    const list = s.prescriptions[patientId] ?? [];
-    const rxId = `RX-${dateStamp}-${String(list.length + 1).padStart(2, '0')}-${Date.now().toString().slice(-3)}`;
-
-    const rx: PrescriptionRecord = {
-      rx_id: rxId,
-      patient_id: patientId,
-      exam_id: input.exam_id ?? null,
-      prescribed_by: input.prescribed_by.trim(),
-      department: input.department.trim(),
-      diagnosis: input.diagnosis.trim(),
-      status: 'ACTIVE',
-      issued_at: now.toISOString(),
-      updated_at: now.toISOString(),
-      valid_until: input.valid_until ?? null,
-      clinical_notes: input.clinical_notes.trim(),
-      dispensed: false,
-      dispensed_at: null,
-      dispensed_by: null,
-      medications: input.medications.map((m, idx) => ({
-        ...m,
-        med_id: `M-${Date.now().toString().slice(-4)}-${idx + 1}`,
-      })),
-      revision_history: [
-        {
-          revised_at: now.toISOString(),
-          revised_by: input.prescribed_by.trim(),
-          summary: 'Khởi tạo đơn thuốc trực tuyến mới.',
-        },
-      ],
-    };
-
-    list.unshift(rx);
-    s.prescriptions[patientId] = list;
-
-    // Link back to exam if exam_id provided
-    if (input.exam_id) {
-      const exams = s.examinations[patientId] ?? [];
-      const exam = exams.find((e) => e.exam_id === input.exam_id);
-      if (exam) exam.linked_rx_id = rxId;
-    }
-
-    this.persist();
-    return rx;
-  }
-
-  async updatePrescription(
-    rxId: string,
-    patch: {
-      status?: PrescriptionStatus;
-      diagnosis?: string;
-      clinical_notes?: string;
-      valid_until?: string | null;
-      medications?: PrescriptionMedication[];
-      revised_by?: string;
-      revision_summary?: string;
-    }
-  ): Promise<PrescriptionRecord> {
-    const s = await this.init();
-    let found: PrescriptionRecord | undefined;
-    for (const list of Object.values(s.prescriptions)) {
-      found = list.find((r) => r.rx_id === rxId);
-      if (found) break;
-    }
-    if (!found) throw new Error(`Không tìm thấy đơn thuốc ${rxId}.`);
-
-    const nowIso = new Date().toISOString();
-    if (patch.status) found.status = patch.status;
-    if (typeof patch.diagnosis === 'string') found.diagnosis = patch.diagnosis.trim();
-    if (typeof patch.clinical_notes === 'string') {
-      found.clinical_notes = patch.clinical_notes.trim();
-    }
-    if (patch.valid_until !== undefined) found.valid_until = patch.valid_until;
-    if (Array.isArray(patch.medications)) {
-      found.medications = patch.medications.map((m, idx) => ({
-        ...m,
-        med_id: m.med_id || `M-${Date.now().toString().slice(-4)}-${idx + 1}`,
-      }));
-    }
-    found.updated_at = nowIso;
-
-    const actor = patch.revised_by?.trim() || found.prescribed_by;
-    const summary =
-      patch.revision_summary?.trim() ||
-      (patch.status === 'DISCONTINUED'
-        ? 'Ngưng sử dụng đơn thuốc trực tuyến.'
-        : patch.status === 'COMPLETED'
-          ? 'Đánh dấu hoàn tất liệu trình đơn thuốc.'
-          : 'Cập nhật danh mục thuốc / liều dùng trực tuyến.');
-
-    found.revision_history.unshift({
-      revised_at: nowIso,
-      revised_by: actor,
-      summary,
-    });
-
-    this.persist();
-    return found;
-  }
-
-  async dispensePrescription(rxId: string, actor?: string): Promise<PrescriptionRecord> {
-    const s = await this.init();
-    let found: PrescriptionRecord | undefined;
-    for (const list of Object.values(s.prescriptions)) {
-      found = list.find((r) => r.rx_id === rxId);
-      if (found) break;
-    }
-    if (!found) throw new Error(`Không tìm thấy đơn thuốc ${rxId}.`);
-
-    const nowIso = new Date().toISOString();
-    const pharmacist = actor?.trim() || 'DS. Trực nhà thuốc';
-    found.dispensed = true;
-    found.dispensed_at = nowIso;
-    found.dispensed_by = pharmacist;
-    found.updated_at = nowIso;
-    found.revision_history.unshift({
-      revised_at: nowIso,
-      revised_by: pharmacist,
-      summary: 'Xác nhận đã cấp phát thuốc cho bệnh nhân.',
-    });
-
-    this.persist();
-    return found;
-  }
 }
 
 export const clinicalStore = new ClinicalStore();

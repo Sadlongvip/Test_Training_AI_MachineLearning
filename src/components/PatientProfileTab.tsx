@@ -201,7 +201,7 @@ export function PatientProfileTab({
               Bảng ngưỡng sinh tồn cá nhân (nguong_ca_nhan)
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Lớp 1 đánh giá trực tiếp theo các ngưỡng này. Vượt min/max sẽ kích hoạt WARNING; vượt critical sẽ kích hoạt CRITICAL.
+              Giá trị minh họa, chưa duyệt. Lớp 1 dùng các ngưỡng trong hồ sơ để xác định mức cảnh báo.
             </p>
           </div>
         </div>

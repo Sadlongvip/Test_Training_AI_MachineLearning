@@ -1,4 +1,4 @@
-import type { Evaluation, InputReading, RiskLevel, SeverityLevel, EngineType } from '../src/types/clinical.ts';
+import type { InputReading, AttentionLevel, SeverityLevel, EngineType } from '../src/types/clinical.ts';
 import { clinicalStore } from './store.ts';
 
 export interface SimulationTrace {
@@ -12,8 +12,8 @@ export interface SimulationTrace {
     overall_severity: SeverityLevel;
   };
   layer2: {
-    risk_score: number;
-    risk_level: RiskLevel;
+    anomaly_score: number;
+    attention_level: AttentionLevel;
   };
   layer3: {
     triggered: boolean;
@@ -38,14 +38,14 @@ function clamp(val: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, val));
 }
 
-function getBaselineMetrics(latestEval?: Evaluation): {
+function getBaselineMetrics(metrics: Record<string, number> = {}): {
   hr: number;
   spo2: number;
   sys: number;
   dia: number;
   temp: number;
 } {
-  const m = latestEval?.metrics ?? {};
+  const m = metrics;
   return {
     hr: typeof m.heart_rate_bpm === 'number' ? m.heart_rate_bpm : 76,
     spo2: typeof m.spo2_percent === 'number' ? m.spo2_percent : 97,
@@ -55,8 +55,8 @@ function getBaselineMetrics(latestEval?: Evaluation): {
   };
 }
 
-function buildRandomWalkMetrics(latestEval?: Evaluation): Record<string, number> {
-  const c = getBaselineMetrics(latestEval);
+function buildRandomWalkMetrics(previousSyntheticMetrics?: Record<string, number>): Record<string, number> {
+  const c = getBaselineMetrics(previousSyntheticMetrics);
   let sys = Math.round(clamp(c.sys + (Math.random() - 0.5) * 5, 70, 190));
   const dia = Math.round(clamp(c.dia + (Math.random() - 0.5) * 3, 45, 120));
   if (sys <= dia + 20) {
@@ -79,6 +79,7 @@ class VitalSimulator {
   private lastTickAt: string | null = null;
   private totalGenerated = 0;
   private traces: SimulationTrace[] = [];
+  private syntheticBaselines = new Map<string, Record<string, number>>();
 
   getStatus(): SimulationStatus {
     return {
@@ -120,15 +121,18 @@ class VitalSimulator {
     patientId: string,
     patientName: string,
     metrics: Record<string, number>,
-    deviceId: string
+    isSynthetic: boolean
   ): Promise<SimulationTrace> {
     const reading: InputReading = {
       patient_id: patientId,
-      device_id: deviceId,
+      device_id: `ESP32_SIM_${patientId}`,
       timestamp: new Date().toISOString(),
       metrics,
     };
-    const { evaluation, alertTicket } = await clinicalStore.ingestReading(reading);
+    const { evaluation, alertTicket } = await (isSynthetic
+      ? clinicalStore.ingestSimulatedReading(reading)
+      : clinicalStore.ingestReading(reading));
+    if (isSynthetic) this.syntheticBaselines.set(patientId, metrics);
     this.lastTickAt = evaluation.timestamp;
     this.totalGenerated += 1;
 
@@ -143,8 +147,8 @@ class VitalSimulator {
         overall_severity: evaluation.rule_result.overall_severity,
       },
       layer2: {
-        risk_score: evaluation.local_risk.risk_score,
-        risk_level: evaluation.local_risk.risk_level,
+        anomaly_score: evaluation.local_anomaly.anomaly_score,
+        attention_level: evaluation.local_anomaly.attention_level,
       },
       layer3: {
         triggered: evaluation.rule_result.any_trigger,
@@ -169,7 +173,7 @@ class VitalSimulator {
       : `skipped (engine=${trace.layer3.engine})`;
 
     console.log(
-      `[SIM] ${patientId} (${patientName}) | HR=${metrics.heart_rate_bpm} SpO2=${metrics.spo2_percent} BP=${metrics.systolic_bp_mmhg}/${metrics.diastolic_bp_mmhg} T=${metrics.temperature_c} | L1=${trace.layer1.overall_severity} (trigger=${trace.layer1.any_trigger}) -> L2=${trace.layer2.risk_score}/100 (${trace.layer2.risk_level}) -> L3=${l3Status}${alertTicket ? ` | ALERT=${alertTicket.alert_id}` : ''}`
+      `[SIM] ${patientId} (${patientName}) | HR=${metrics.heart_rate_bpm} SpO2=${metrics.spo2_percent} BP=${metrics.systolic_bp_mmhg}/${metrics.diastolic_bp_mmhg} T=${metrics.temperature_c} | L1=${trace.layer1.overall_severity} (trigger=${trace.layer1.any_trigger}) -> L2=${trace.layer2.anomaly_score}/100 (${trace.layer2.attention_level}) -> L3=${l3Status}${alertTicket ? ` | ALERT=${alertTicket.alert_id}` : ''}`
     );
 
     return trace;
@@ -185,15 +189,13 @@ class VitalSimulator {
 
       for (const patient of state.patients) {
         if (!this.running) break;
-        const evals = state.evaluations[patient.patient_id] ?? [];
-        const latestEval = evals[evals.length - 1];
-        const metrics = buildRandomWalkMetrics(latestEval);
+        const metrics = buildRandomWalkMetrics(this.syntheticBaselines.get(patient.patient_id));
 
         const trace = await this.ingestAndTrace(
           patient.patient_id,
           patient.full_name,
           metrics,
-          `ESP32_SIM_${patient.patient_id}`
+          true
         );
         batchTraces.push(trace);
       }
@@ -236,7 +238,7 @@ class VitalSimulator {
       patient.patient_id,
       patient.full_name,
       scenario,
-      `ESP32_SIM_${patient.patient_id}`
+      true
     );
   }
 
@@ -276,7 +278,7 @@ class VitalSimulator {
       patient.patient_id,
       patient.full_name,
       metrics,
-      `ESP32_SIM_${patient.patient_id}`
+      false // This scenario uses thresholds from the patient's profile.
     );
   }
 }

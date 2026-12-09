@@ -1,28 +1,28 @@
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { ThinkingLevel, Type } from '@google/genai';
 import crypto from 'node:crypto';
+import { MONITORING_CONFIG } from './monitoringConfig.ts';
+import { classifyGeminiError, getGeminiConfig, getGeminiSession, reportGeminiIssue } from './gemini.ts';
+import { GEMINI_ISSUE_LABELS } from '../src/types/clinical.ts';
 import type {
   AlertTicket,
-  EngineType,
+  AlertEscalation,
   Evaluation,
   HealthCheck,
   HealthCheckAlert,
   InputReading,
-  LocalRisk,
+  LocalAnomaly,
   MetricThreshold,
   Patient,
-  RiskLevel,
-  RiskPattern,
+  AttentionLevel,
+  AnomalyPattern,
   RuleFinding,
   RuleResult,
   SeverityLevel,
-  TokenUsage,
   ZAnomaly,
 } from '../src/types/clinical.ts';
 
 export const CLINICAL_DISCLAIMER =
   'Cảnh báo hỗ trợ theo dõi sinh tồn tự động, không thay thế chẩn đoán hoặc quyết định lâm sàng trực tiếp của bác sĩ.';
-
-export const DEFAULT_MODEL = 'gemini-4-hydrogen';
 
 const SEVERITY_RANK: Record<SeverityLevel, number> = {
   NORMAL: 0,
@@ -104,6 +104,7 @@ export function evaluateThresholds(
   metrics: Record<string, number>,
   history: Evaluation[]
 ): RuleResult {
+  const { minimum_delta, latest_delta_weight } = MONITORING_CONFIG.trend;
   const findings: RuleFinding[] = [];
   let overall: SeverityLevel = 'NORMAL';
   let anyTrigger = false;
@@ -163,13 +164,13 @@ export function evaluateThresholds(
     if (prevValues.length >= 1) {
       const lastVal = prevValues[prevValues.length - 1];
       const delta = value - lastVal;
-      if (Math.abs(delta) >= 0.2) {
+      if (Math.abs(delta) >= minimum_delta) {
         trend = delta > 0 ? 'rising' : 'falling';
         // Smooth projection with previous 2 deltas if available
         let slope = delta;
         if (prevValues.length >= 2) {
           const prevDelta = lastVal - prevValues[prevValues.length - 2];
-          slope = delta * 0.65 + prevDelta * 0.35;
+          slope = delta * latest_delta_weight + prevDelta * (1 - latest_delta_weight);
         }
         projectedNext = Number((value + slope).toFixed(1));
         if (
@@ -213,66 +214,76 @@ export function evaluateThresholds(
   };
 }
 
-// Layer 2: Local AI Risk Scoring & Anomaly Detection
-export function computeLocalRisk(
-  patient: Patient,
+// Layer 2: Local anomaly scoring
+export function computeLocalAnomaly(
   metrics: Record<string, number>,
   ruleResult: RuleResult,
   history: Evaluation[]
-): LocalRisk {
+): LocalAnomaly {
+  const config = MONITORING_CONFIG.anomaly;
+  const { weights, attention_cutoffs } = config;
+  const {
+    low_spo2_high_heart_rate: lowSpo2HighHr,
+    high_systolic_bp: highSbp,
+    high_temperature_high_heart_rate: highTempHighHr,
+    low_heart_rate_low_systolic_bp: lowHrLowSbp,
+  } = config.patterns;
   let score = 0;
-  const patterns: RiskPattern[] = [];
+  const patterns: AnomalyPattern[] = [];
   const zAnomalies: ZAnomaly[] = [];
   const insights: string[] = [];
 
   for (const f of ruleResult.findings) {
-    if (f.status === 'CRITICAL') score += 35;
-    else if (f.status === 'WARNING') score += 18;
-    else if (f.projected_crossing) score += 8;
+    if (f.status === 'CRITICAL') score += weights.critical;
+    else if (f.status === 'WARNING') score += weights.warning;
+    else if (f.projected_crossing) score += weights.projected_crossing;
   }
 
-  // Clinical syndrome pattern detection
+  // Combinations of measured values
   const hr = metrics.heart_rate_bpm;
   const spo2 = metrics.spo2_percent;
   const sbp = metrics.systolic_bp_mmhg;
   const temp = metrics.temperature_c;
 
-  if (typeof spo2 === 'number' && typeof hr === 'number' && spo2 < 92 && hr > 100) {
-    const bonus = spo2 < 88 ? 20 : 15;
+  if (typeof spo2 === 'number' && typeof hr === 'number' &&
+      spo2 < lowSpo2HighHr.spo2_below && hr > lowSpo2HighHr.heart_rate_above) {
+    const bonus = spo2 < lowSpo2HighHr.extra_bonus_spo2_below ? lowSpo2HighHr.increased_bonus : lowSpo2HighHr.bonus;
     score += bonus;
     patterns.push({
-      code: 'HYPOXIA_TACHYCARDIA',
-      description: `SpO2 giảm (${spo2}%) kèm nhịp tim tăng (${hr} bpm) — dấu hiệu bù trừ thiếu oxy hoặc đợt cấp hô hấp.`,
+      code: 'LOW_SPO2_HIGH_HEART_RATE',
+      description: `SpO2 thấp (${spo2}%) đồng thời nhịp tim cao (${hr} bpm).`,
       bonus,
     });
   }
 
-  if (typeof sbp === 'number' && sbp >= 155) {
-    const bonus = sbp >= 170 ? 20 : 12;
+  if (typeof sbp === 'number' && sbp >= highSbp.systolic_at_least) {
+    const bonus = sbp >= highSbp.extra_bonus_systolic_at_least ? highSbp.increased_bonus : highSbp.bonus;
     score += bonus;
     patterns.push({
-      code: 'HYPERTENSIVE_SURGE',
-      description: `Huyết áp tâm thu tăng cao (${sbp} mmHg) cần kiểm tra tuân thủ thuốc hạ áp và triệu chứng thần kinh.`,
+      code: 'HIGH_SYSTOLIC_BP',
+      description: `Huyết áp tâm thu cao (${sbp} mmHg).`,
       bonus,
     });
   }
 
-  if (typeof temp === 'number' && typeof hr === 'number' && temp >= 38.2 && hr >= 100) {
-    const bonus = 14;
+  if (typeof temp === 'number' && typeof hr === 'number' &&
+      temp >= highTempHighHr.temperature_at_least && hr >= highTempHighHr.heart_rate_at_least) {
+    const bonus = highTempHighHr.bonus;
     score += bonus;
     patterns.push({
-      code: 'FEBRILE_TACHYCARDIA',
-      description: `Sốt (${temp}°C) đi kèm nhịp tim nhanh (${hr} bpm) gợi ý đáp ứng viêm/nhiễm trùng tiến triển.`,
+      code: 'HIGH_TEMPERATURE_HIGH_HEART_RATE',
+      description: `Nhiệt độ cao (${temp}°C) đồng thời nhịp tim cao (${hr} bpm).`,
       bonus,
     });
   }
 
-  if (typeof hr === 'number' && typeof sbp === 'number' && hr < 50 && sbp < 95) {
-    const bonus = 18;
+  if (typeof hr === 'number' && typeof sbp === 'number' &&
+      hr < lowHrLowSbp.heart_rate_below && sbp < lowHrLowSbp.systolic_below) {
+    const bonus = lowHrLowSbp.bonus;
     score += bonus;
     patterns.push({
-      code: 'BRADYCARDIA_HYPOTENSION',
-      description: `Nhịp chậm (${hr} bpm) kèm tụt huyết áp (${sbp} mmHg) — nguy cơ giảm tưới máu mô.`,
+      code: 'LOW_HEART_RATE_LOW_SYSTOLIC_BP',
+      description: `Nhịp tim thấp (${hr} bpm) đồng thời huyết áp tâm thu thấp (${sbp} mmHg).`,
       bonus,
     });
   }
@@ -287,10 +298,10 @@ export function computeLocalRisk(
         const mean = vals.reduce((acc, v) => acc + v, 0) / vals.length;
         const variance =
           vals.reduce((acc, v) => acc + Math.pow(v - mean, 2), 0) / vals.length;
-        const std = Math.max(Math.sqrt(variance), 1);
+        const std = Math.max(Math.sqrt(variance), config.minimum_standard_deviation);
         const z = Number(((f.measured_value - mean) / std).toFixed(2));
-        if (Math.abs(z) >= 1.8) {
-          score += 6;
+        if (Math.abs(z) >= config.z_score_cutoff) {
+          score += weights.z_anomaly;
           zAnomalies.push({
             metric_name: f.metric_name,
             label: f.label,
@@ -312,19 +323,15 @@ export function computeLocalRisk(
     }
   }
 
-  if (patient.medical_notes && ruleResult.any_trigger) {
-    insights.push(`Bối cảnh lâm sàng: ${patient.medical_notes}`);
-  }
-
   const clampedScore = Math.max(0, Math.min(100, Math.round(score)));
-  let riskLevel: RiskLevel = 'LOW';
-  if (clampedScore >= 75 || ruleResult.overall_severity === 'CRITICAL') riskLevel = 'CRITICAL';
-  else if (clampedScore >= 50) riskLevel = 'HIGH';
-  else if (clampedScore >= 20 || ruleResult.overall_severity === 'WARNING') riskLevel = 'MODERATE';
+  let attentionLevel: AttentionLevel = 'LOW';
+  if (clampedScore >= attention_cutoffs.very_high || ruleResult.overall_severity === 'CRITICAL') attentionLevel = 'VERY_HIGH';
+  else if (clampedScore >= attention_cutoffs.high) attentionLevel = 'HIGH';
+  else if (clampedScore >= attention_cutoffs.moderate || ruleResult.overall_severity === 'WARNING') attentionLevel = 'MODERATE';
 
   return {
-    risk_score: clampedScore,
-    risk_level: riskLevel,
+    anomaly_score: clampedScore,
+    attention_level: attentionLevel,
     patterns,
     z_anomalies: zAnomalies,
     insights,
@@ -333,7 +340,7 @@ export function computeLocalRisk(
 
 export function buildLocalHealthCheck(
   ruleResult: RuleResult,
-  localRisk: LocalRisk
+  localAnomaly: LocalAnomaly
 ): HealthCheck {
   const alerts: HealthCheckAlert[] = ruleResult.findings
     .filter((f) => f.exceeds_threshold)
@@ -348,22 +355,18 @@ export function buildLocalHealthCheck(
   let caregiverMessage = '';
   if (!isExceeded) {
     caregiverMessage = ruleResult.any_trigger
-      ? `Các chỉ số hiện tại còn trong ngưỡng cho phép nhưng có xu hướng tiệm cận giới hạn. Tiếp tục theo dõi định kỳ.`
-      : `Tất cả chỉ số sinh tồn của bệnh nhân đang ở mức ổn định bình thường.`;
+      ? 'Một số chỉ số có xu hướng tiệm cận ngưỡng đã cấu hình.'
+      : 'Chưa ghi nhận số đo vượt ngưỡng đã cấu hình.';
   } else {
     const summaryParts = alerts.map((a) => {
       const finding = ruleResult.findings.find((f) => f.metric_name === a.metric_name);
       const label = finding?.label ?? a.metric_name;
       const unit = finding?.unit ?? '';
-      return `${label} ${a.measured_value}${unit ? ' ' + unit : ''} (${a.status === 'CRITICAL' ? 'nguy kịch' : 'vượt ngưỡng'})`;
+      return `${label} ${a.measured_value}${unit ? ' ' + unit : ''} (ngưỡng ${a.allowed_range})`;
     });
     const patternNote =
-      localRisk.patterns.length > 0 ? ` ${localRisk.patterns[0].description}` : '';
-    const action =
-      ruleResult.overall_severity === 'CRITICAL'
-        ? 'Cần kiểm tra bệnh nhân ngay và báo bác sĩ trực.'
-        : 'Cần theo dõi sát và đo lại sau 15 phút.';
-    caregiverMessage = `Phát hiện bất thường: ${summaryParts.join(', ')}.${patternNote} ${action}`;
+      localAnomaly.patterns.length > 0 ? ` ${localAnomaly.patterns[0].description}` : '';
+    caregiverMessage = `Số đo vượt ngưỡng: ${summaryParts.join(', ')}.${patternNote}`;
   }
 
   return {
@@ -374,306 +377,197 @@ export function buildLocalHealthCheck(
   };
 }
 
-// Layer 3: Privacy-Masked Gemini Payload & Deterministic Guardrails
-export function buildGeminiPayload(
-  patient: Patient,
-  reading: { reading_id: string; timestamp: string; metrics: Record<string, number> },
-  history: Evaluation[],
-  ruleResult: RuleResult,
-  localRisk: LocalRisk,
-  historyLimit = 5
-) {
-  // Privacy rule: NEVER send full_name or caregiver.phone to Gemini Cloud
-  return {
-    benh_nhan: {
-      patient_id: patient.patient_id,
-      tuoi: patient.age,
-      gioi_tinh: patient.sex,
-      medical_notes: patient.medical_notes,
-      nguong_ca_nhan: patient.nguong_ca_nhan,
-    },
-    du_lieu_iot_hien_tai: {
-      reading_id: reading.reading_id,
-      timestamp: reading.timestamp,
-      metrics: reading.metrics,
-    },
-    lich_su_gan_nhat: history.slice(-historyLimit).map((h) => ({
-      reading_id: h.reading_id,
-      timestamp: h.timestamp,
-      metrics: h.metrics,
-      overall_severity: h.health_check.overall_severity,
-    })),
-    ket_qua_lop_1: ruleResult,
-    danh_gia_rui_ro_cuc_bo: localRisk,
-  };
+// Layer 3 receives only allowlisted synthetic measurements. Rule outputs can
+// contain patient-specific labels or thresholds and stay on the server.
+function buildGeminiPayload(metrics: Record<string, number>) {
+  const metricNames = ['heart_rate_bpm', 'spo2_percent', 'systolic_bp_mmhg', 'diastolic_bp_mmhg', 'temperature_c'];
+  const syntheticMetrics: Record<string, number> = {};
+  for (const metric of metricNames) {
+    if (Number.isFinite(metrics[metric])) syntheticMetrics[metric] = metrics[metric];
+  }
+  return { simulated_metrics: syntheticMetrics };
 }
 
 export function applyGuardrails(
-  geminiOutput: Partial<HealthCheck>,
-  ruleResult: RuleResult,
-  localFallback: HealthCheck,
-  measuredMetrics: Record<string, number>
-): { healthCheck: HealthCheck; guardrailsApplied: string[] } {
+  geminiOutput: { overall_severity?: unknown; highlight_metric_names?: unknown; caregiver_message?: unknown } | null,
+  ruleResult: RuleResult
+): { guardrailsApplied: string[]; suggestedSeverity?: SeverityLevel; note?: string } {
   const guardrailsApplied: string[] = [];
-
-  // 1. Never allow downgrading severity below Layer 1 / local
-  let severity: SeverityLevel = geminiOutput.overall_severity || localFallback.overall_severity;
-  if (
-    severity !== 'NORMAL' &&
-    severity !== 'WARNING' &&
-    severity !== 'CRITICAL' &&
-    severity !== 'UNKNOWN_THRESHOLD'
-  ) {
-    severity = localFallback.overall_severity;
-  }
-  if (SEVERITY_RANK[severity] < SEVERITY_RANK[ruleResult.overall_severity]) {
-    guardrailsApplied.push(
-      `[G1] Chặn hạ mức nghiêm trọng từ ${ruleResult.overall_severity} xuống ${severity}.`
-    );
-    severity = ruleResult.overall_severity;
+  const severity = ruleResult.overall_severity;
+  const aiSeverity = geminiOutput?.overall_severity;
+  const validAiSeverity = aiSeverity === 'NORMAL' || aiSeverity === 'WARNING' ||
+    aiSeverity === 'CRITICAL' || aiSeverity === 'UNKNOWN_THRESHOLD';
+  const suggestedSeverity = validAiSeverity && SEVERITY_RANK[aiSeverity] > SEVERITY_RANK[severity]
+    ? aiSeverity
+    : undefined;
+  if (validAiSeverity && aiSeverity !== severity) {
+    guardrailsApplied.push(`[G1] Giữ mức ${severity} theo Lớp 1 khi Gemini trả về ${aiSeverity}.`);
   }
 
-  // 2. Remove fabricated metrics or NORMAL alerts
-  const rawAlerts = Array.isArray(geminiOutput.alerts) ? geminiOutput.alerts : [];
-  const filteredAlerts: HealthCheckAlert[] = [];
-  for (const a of rawAlerts) {
-    if (!a || typeof a.metric_name !== 'string') continue;
-    if (!(a.metric_name in measuredMetrics)) {
-      guardrailsApplied.push(`[G2] Loại bỏ chỉ số không tồn tại trong lượt đo: ${a.metric_name}.`);
+  if (geminiOutput?.caregiver_message !== undefined) {
+    guardrailsApplied.push('[G2] Bỏ văn bản tự do từ Gemini.');
+  }
+  if (aiSeverity !== severity) return { guardrailsApplied, suggestedSeverity };
+
+  const rawHighlights = geminiOutput?.highlight_metric_names;
+  if (!Array.isArray(rawHighlights)) {
+    guardrailsApplied.push('[G2] Bỏ danh sách chỉ số Gemini không hợp lệ.');
+    return { guardrailsApplied };
+  }
+
+  // Gemini selects metrics. The server renders labels and values from Layer 1.
+  const findingsByMetric = new Map(ruleResult.findings
+    .filter((finding) => finding.exceeds_threshold || finding.projected_crossing)
+    .map((finding) => [finding.metric_name, finding]));
+  const highlights = [];
+  for (const metric of new Set(rawHighlights)) {
+    const finding = typeof metric === 'string' ? findingsByMetric.get(metric) : undefined;
+    if (!finding) {
+      guardrailsApplied.push('[G2] Bỏ chỉ số Gemini chọn ngoài danh sách của Lớp 1.');
       continue;
     }
-    if (a.status === 'NORMAL') {
-      guardrailsApplied.push(`[G2] Loại bỏ cảnh báo có trạng thái NORMAL: ${a.metric_name}.`);
-      continue;
-    }
-    filteredAlerts.push({ ...a });
+    highlights.push(`${finding.label} ${finding.measured_value}${finding.unit ? ' ' + finding.unit : ''}`);
+    if (highlights.length === 3) break;
   }
-
-  // 3. Enforce exact Layer 1 truth on measured_value, allowed_range, status
-  const findingByMetric = new Map(ruleResult.findings.map((f) => [f.metric_name, f]));
-  const normalizedAlerts: HealthCheckAlert[] = [];
-  const seenMetrics = new Set<string>();
-
-  for (const a of filteredAlerts) {
-    const f = findingByMetric.get(a.metric_name);
-    if (!f || !f.exceeds_threshold) {
-      guardrailsApplied.push(`[G3] Chuẩn hóa bỏ chỉ số chưa vượt ngưỡng Lớp 1: ${a.metric_name}.`);
-      continue;
-    }
-    if (
-      a.measured_value !== f.measured_value ||
-      a.status !== f.status ||
-      a.allowed_range !== f.allowed_range
-    ) {
-      guardrailsApplied.push(`[G3] Đồng bộ số liệu/ngưỡng Lớp 1 cho ${a.metric_name}.`);
-    }
-    if (!seenMetrics.has(a.metric_name)) {
-      seenMetrics.add(a.metric_name);
-      normalizedAlerts.push({
-        metric_name: f.metric_name,
-        measured_value: f.measured_value,
-        allowed_range: f.allowed_range,
-        status: f.status,
-      });
-    }
-  }
-
-  // 4. Add back any missing Layer 1 exceeded alerts
-  for (const f of ruleResult.findings) {
-    if (f.exceeds_threshold && !seenMetrics.has(f.metric_name)) {
-      seenMetrics.add(f.metric_name);
-      normalizedAlerts.push({
-        metric_name: f.metric_name,
-        measured_value: f.measured_value,
-        allowed_range: f.allowed_range,
-        status: f.status,
-      });
-      guardrailsApplied.push(`[G4] Bổ sung cảnh báo Lớp 1 bị thiếu: ${f.metric_name}.`);
-    }
-  }
-
-  const isExceeded = normalizedAlerts.length > 0;
-  if (geminiOutput.is_exceeded !== isExceeded) {
-    guardrailsApplied.push(`[G3] Đồng bộ is_exceeded = ${isExceeded}.`);
-  }
-
-  // 5. Ensure non-empty caregiver_message
-  let caregiverMessage =
-    typeof geminiOutput.caregiver_message === 'string'
-      ? geminiOutput.caregiver_message.trim()
-      : '';
-  if (!caregiverMessage) {
-    caregiverMessage = localFallback.caregiver_message;
-    guardrailsApplied.push('[G5] Fallback caregiver_message từ Local AI do AI trả về rỗng.');
-  }
-
-  return {
-    healthCheck: {
-      is_exceeded: isExceeded,
-      overall_severity: severity,
-      alerts: normalizedAlerts,
-      caregiver_message: caregiverMessage,
-    },
-    guardrailsApplied,
-  };
+  const note = highlights.length > 0 ? `Số đo được đánh dấu: ${highlights.join(', ')}.` : undefined;
+  return { guardrailsApplied, note };
 }
 
-let cachedAiClient: GoogleGenAI | null = null;
-function getAiClient(): GoogleGenAI | null {
-  const key = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
-  if (!key || key === 'MY_GEMINI_API_KEY' || key.trim().length < 10) {
-    return null;
-  }
-  if (!cachedAiClient) {
-    cachedAiClient = new GoogleGenAI({
-      apiKey: key.trim(),
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
-    });
-  }
-  return cachedAiClient;
-}
 
-export function isGeminiAvailable(): boolean {
-  return getAiClient() !== null;
-}
-
-export async function evaluateReadingWithPipeline(params: {
+export function evaluateReadingLocally(params: {
   patient: Patient;
   rawReading: InputReading;
   history: Evaluation[];
   seqFallback: number;
-  useGemini: boolean;
-  historyLimit?: number;
-}): Promise<Evaluation> {
+}): Evaluation {
   const startMs = Date.now();
   const normalized = normalizeReading(params.rawReading, params.seqFallback);
 
   // Layer 1
   const ruleResult = evaluateThresholds(params.patient, normalized.metrics, params.history);
   // Layer 2
-  const localRisk = computeLocalRisk(
-    params.patient,
+  const localAnomaly = computeLocalAnomaly(
     normalized.metrics,
     ruleResult,
     params.history
   );
-  const localHealthCheck = buildLocalHealthCheck(ruleResult, localRisk);
+  return {
+    ...normalized,
+    rule_result: ruleResult,
+    local_anomaly: localAnomaly,
+    health_check: buildLocalHealthCheck(ruleResult, localAnomaly),
+    engine: ruleResult.any_trigger ? 'local_ai' : 'rules_only',
+    model: null,
+    ai_called: false,
+    ai_error: null,
+    guardrails_applied: [],
+    latency_ms: Math.max(1, Date.now() - startMs),
+    ai_latency_ms: 0,
+    usage: null,
+    disclaimer: CLINICAL_DISCLAIMER,
+  };
+}
 
-  let engine: EngineType = ruleResult.any_trigger ? 'local_ai' : 'rules_only';
-  let healthCheck: HealthCheck = localHealthCheck;
-  let aiCalled = false;
-  let aiError: string | null = null;
-  let aiLatencyMs = 0;
-  let usage: TokenUsage | null = null;
-  let guardrailsApplied: string[] = [];
-  let modelUsed: string | null = null;
+export async function evaluateSimulatedReadingWithGemini(evaluation: Evaluation): Promise<Evaluation> {
+  const { rule_result: ruleResult } = evaluation;
+  if (!ruleResult.any_trigger) return evaluation;
 
-  // Layer 3 only when any_trigger is true AND useGemini is true
-  if (ruleResult.any_trigger && params.useGemini) {
-    const ai = getAiClient();
-    if (!ai) {
-      engine = 'local_ai_fallback';
-      aiError = 'Chưa cấu hình GEMINI_API_KEY hợp lệ — sử dụng đánh giá Local AI.';
-    } else {
-      const payload = buildGeminiPayload(
-        params.patient,
-        normalized,
-        params.history,
-        ruleResult,
-        localRisk,
-        params.historyLimit ?? 5
-      );
-      const aiStart = Date.now();
-      try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 18000);
-        const response = await ai.models.generateContent({
-          model: DEFAULT_MODEL,
-          contents: JSON.stringify(payload),
-          config: {
-            systemInstruction:
-              'Bạn là hệ thống hỗ trợ phân tích sinh tồn lâm sàng. Dựa vào dữ liệu ẩn danh đầu vào (không nhắc tên bệnh nhân hay số điện thoại), hãy đánh giá mức độ nghiêm trọng và viết caregiver_message bằng tiếng Việt rõ ràng, ngắn gọn (tối đa 3 câu) cho điều dưỡng/người chăm sóc. Không bịa đặt chỉ số ngoài dữ liệu đo.',
-            responseMimeType: 'application/json',
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                is_exceeded: { type: Type.BOOLEAN },
-                overall_severity: {
-                  type: Type.STRING,
-                  description: 'NORMAL, WARNING, or CRITICAL',
-                },
-                alerts: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      metric_name: { type: Type.STRING },
-                      measured_value: { type: Type.NUMBER },
-                      allowed_range: { type: Type.STRING },
-                      status: { type: Type.STRING },
-                    },
-                  },
-                },
-                caregiver_message: { type: Type.STRING },
-              },
-            },
-          },
-        });
-        clearTimeout(timeout);
-        aiLatencyMs = Date.now() - aiStart;
-        const parsed = JSON.parse((response.text ?? '{}').trim()) as Partial<HealthCheck>;
-        const guarded = applyGuardrails(
-          parsed,
-          ruleResult,
-          localHealthCheck,
-          normalized.metrics
-        );
-        healthCheck = guarded.healthCheck;
-        guardrailsApplied = guarded.guardrailsApplied;
-        engine = 'gemini+guardrails';
-        aiCalled = true;
-        modelUsed = DEFAULT_MODEL;
-        if (response.usageMetadata) {
-          usage = {
-            promptTokenCount: response.usageMetadata.promptTokenCount,
-            candidatesTokenCount: response.usageMetadata.candidatesTokenCount,
-            totalTokenCount: response.usageMetadata.totalTokenCount,
-          };
-        }
-      } catch (err) {
-        aiLatencyMs = Date.now() - aiStart;
-        engine = 'local_ai_fallback';
-        aiError =
-          err instanceof Error
-            ? `Fallback Local AI (${err.message.slice(0, 120)})`
-            : 'Fallback Local AI do lỗi kết nối Gemini.';
-      }
-    }
+  const session = getGeminiSession();
+  if (!session) {
+    const config = getGeminiConfig();
+    if (!config.use_gemini) return evaluation;
+    return {
+      ...evaluation,
+      model: config.model,
+      engine: 'local_ai_fallback',
+      ai_error: config.gemini_issue ? GEMINI_ISSUE_LABELS[config.gemini_issue] : 'Đang kiểm tra model Gemini.',
+    };
   }
 
+  const payload = buildGeminiPayload(evaluation.metrics);
+  if (Object.keys(payload.simulated_metrics).length === 0) return evaluation;
+  const aiStart = Date.now();
+  const signal = AbortSignal.timeout(18_000);
+  const fallback = (issue: Parameters<typeof reportGeminiIssue>[1]): Evaluation => {
+    reportGeminiIssue(session, issue);
+    const aiLatencyMs = Date.now() - aiStart;
+    return {
+      ...evaluation,
+      engine: 'local_ai_fallback',
+      model: session.model,
+      ai_error: GEMINI_ISSUE_LABELS[issue],
+      ai_latency_ms: aiLatencyMs,
+      latency_ms: evaluation.latency_ms + aiLatencyMs,
+    };
+  };
+  let response;
+  try {
+    response = await session.client.models.generateContent({
+      model: session.model,
+      contents: JSON.stringify(payload),
+      config: {
+        abortSignal: signal,
+        systemInstruction:
+          'Chỉ phân tích số đo sinh tồn mô phỏng đã cung cấp. Không chẩn đoán bệnh, suy đoán nguyên nhân, chấm điểm nguy cơ y khoa, đề xuất thuốc hoặc hướng xử trí. ' +
+          'Chỉ trả JSON gồm overall_severity là mức đề xuất để điều dưỡng xem lại và highlight_metric_names là tối đa 3 mã chỉ số đáng chú ý có trong đầu vào. Không thêm văn bản tự do.',
+        responseMimeType: 'application/json',
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            overall_severity: {
+              type: Type.STRING,
+              enum: ['NORMAL', 'WARNING', 'CRITICAL', 'UNKNOWN_THRESHOLD'],
+            },
+            highlight_metric_names: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+              maxItems: 3,
+            },
+          },
+          required: ['overall_severity', 'highlight_metric_names'],
+        },
+      },
+    });
+  } catch (error) {
+    return fallback(classifyGeminiError(error, signal));
+  }
+  try {
+    const aiLatencyMs = Date.now() - aiStart;
+    const parsed = JSON.parse(response.text ?? 'null');
+    if (!parsed || !Object.hasOwn(SEVERITY_RANK, parsed.overall_severity) || !Array.isArray(parsed.highlight_metric_names)) {
+      return fallback('invalid_response');
+    }
+    const { guardrailsApplied, suggestedSeverity, note } = applyGuardrails(parsed, ruleResult);
+    const usage = response.usageMetadata;
+    return {
+      ...evaluation,
+      gemini_note: note,
+      gemini_suggested_severity: suggestedSeverity,
+      engine: 'gemini+guardrails',
+      model: session.model,
+      ai_called: true,
+      ai_latency_ms: aiLatencyMs,
+      guardrails_applied: guardrailsApplied,
+      latency_ms: evaluation.latency_ms + Date.now() - aiStart,
+      usage: usage ? {
+        promptTokenCount: usage.promptTokenCount,
+        candidatesTokenCount: usage.candidatesTokenCount,
+        totalTokenCount: usage.totalTokenCount,
+      } : null,
+    };
+  } catch {
+    return fallback('invalid_response');
+  }
+}
+
+export function buildAlertEscalation(severity: AlertTicket['severity']): AlertEscalation {
+  const critical = severity === 'CRITICAL';
   return {
-    patient_id: normalized.patient_id,
-    reading_id: normalized.reading_id,
-    device_id: normalized.device_id,
-    timestamp: normalized.timestamp,
-    metrics: normalized.metrics,
-    rule_result: ruleResult,
-    local_risk: localRisk,
-    health_check: healthCheck,
-    engine,
-    model: modelUsed ?? (params.useGemini ? DEFAULT_MODEL : null),
-    ai_called: aiCalled,
-    ai_error: aiError,
-    guardrails_applied: guardrailsApplied,
-    latency_ms: Math.max(1, Date.now() - startMs),
-    ai_latency_ms: aiLatencyMs,
-    usage,
-    disclaimer: CLINICAL_DISCLAIMER,
+    tier: 1,
+    target: critical ? 'Nurse (Điều dưỡng)' : 'Caregiver (Nhân viên chăm sóc)',
+    escalate_after_minutes: MONITORING_CONFIG.alerts.escalation_minutes[severity],
+    next_tier_target: critical ? 'Care Manager (Quản lý chăm sóc)' : 'Nurse (Điều dưỡng)',
   };
 }
 
@@ -684,7 +578,7 @@ export function createAlertTicketIfNeeded(params: {
   cooldownMinutes: number;
 }): { alertTicket: AlertTicket | null; suppressedByCooldown: boolean } {
   const { evaluation, patient, existingAlerts, cooldownMinutes } = params;
-  const sev = evaluation.health_check.overall_severity;
+  const sev = evaluation.rule_result.overall_severity;
 
   if (sev !== 'WARNING' && sev !== 'CRITICAL') {
     return { alertTicket: null, suppressedByCooldown: false };
@@ -693,7 +587,7 @@ export function createAlertTicketIfNeeded(params: {
   const nowMs = new Date(evaluation.timestamp).getTime() || Date.now();
   const recentUnresolved = existingAlerts.find((a) => {
     if (a.patient_id !== patient.patient_id) return false;
-    if (a.status === 'RESOLVED') return false;
+    if (a.status === 'RESOLVED' || a.status === 'CLOSED') return false;
     const ageMin = (nowMs - new Date(a.created_at).getTime()) / 60000;
     // Allow bypassing cooldown if severity escalates to CRITICAL from WARNING
     if (sev === 'CRITICAL' && a.severity === 'WARNING') return false;
@@ -705,7 +599,6 @@ export function createAlertTicketIfNeeded(params: {
   }
 
   const ticketId = `ALT-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-  const isCritical = sev === 'CRITICAL';
 
   const ticket: AlertTicket = {
     alert_id: ticketId,
@@ -713,29 +606,20 @@ export function createAlertTicketIfNeeded(params: {
     room: patient.room,
     reading_id: evaluation.reading_id,
     severity: sev,
-    risk_score: evaluation.local_risk.risk_score,
-    status: 'NOTIFIED',
+    anomaly_score: evaluation.local_anomaly.anomaly_score,
+    status: 'NEW',
     created_at: evaluation.timestamp,
     ack_by: null,
     ack_at: null,
     resolved_at: null,
+    outcome: null,
+    closed_at: null,
+    closed_by: null,
     alerts: evaluation.health_check.alerts,
     caregiver_message: evaluation.health_check.caregiver_message,
-    escalation: isCritical
-      ? {
-          tier: 1,
-          target: 'Bác sĩ trực & Điều dưỡng trưởng',
-          escalate_after_minutes: 5,
-          next_tier_target: 'Đội cấp cứu nội viện (Code Blue)',
-        }
-      : {
-          tier: 1,
-          target: patient.caregiver
-            ? `Điều dưỡng buồng & Người nhà (${patient.caregiver.name})`
-            : 'Điều dưỡng buồng bệnh',
-          escalate_after_minutes: 15,
-          next_tier_target: 'Bác sĩ điều trị phụ trách',
-        },
+    gemini_note: evaluation.gemini_note,
+    gemini_suggested_severity: evaluation.gemini_suggested_severity,
+    escalation: buildAlertEscalation(sev),
   };
 
   return { alertTicket: ticket, suppressedByCooldown: false };

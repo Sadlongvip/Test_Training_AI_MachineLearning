@@ -1,6 +1,6 @@
 {
-  "name": "VitalCare — Quản lý Bệnh nhân",
-  "description": "Hệ thống quản lý hồ sơ bệnh nhân, giám sát sinh tồn 3 lớp, theo dõi lịch sử khám bệnh và cập nhật đơn thuốc trực tuyến.",
+  "name": "ANACARE — Theo dõi chăm sóc",
+  "description": "Bản mẫu theo dõi sinh tồn, hồ sơ chăm sóc và cảnh báo cho cơ sở chăm sóc người cao tuổi.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -1,0 +1,256 @@
+{
+  "status": "illustrative_unapproved",
+  "default_patient_thresholds": {
+    "heart_rate_bpm": {
+      "label": "Nhịp tim",
+      "unit": "bpm",
+      "min": 55,
+      "max": 100,
+      "critical_min": 40,
+      "critical_max": 120
+    },
+    "spo2_percent": {
+      "label": "SpO2",
+      "unit": "%",
+      "min": 92,
+      "critical_min": 88
+    },
+    "systolic_bp_mmhg": {
+      "label": "Huyết áp tâm thu",
+      "unit": "mmHg",
+      "min": 95,
+      "max": 140,
+      "critical_min": 80,
+      "critical_max": 170
+    },
+    "diastolic_bp_mmhg": {
+      "label": "Huyết áp tâm trương",
+      "unit": "mmHg",
+      "min": 60,
+      "max": 90,
+      "critical_min": 50,
+      "critical_max": 110
+    },
+    "temperature_c": {
+      "label": "Nhiệt độ",
+      "unit": "°C",
+      "min": 36,
+      "max": 37.5,
+      "critical_min": 35,
+      "critical_max": 38.5
+    }
+  },
+  "seed_patient_thresholds": {
+    "P001": {
+      "heart_rate_bpm": {
+        "label": "Nhịp tim",
+        "unit": "bpm",
+        "min": 55,
+        "max": 100,
+        "critical_min": 40,
+        "critical_max": 120
+      },
+      "spo2_percent": {
+        "label": "SpO2",
+        "unit": "%",
+        "min": 90,
+        "critical_min": 88
+      },
+      "systolic_bp_mmhg": {
+        "label": "Huyết áp tâm thu",
+        "unit": "mmHg",
+        "min": 95,
+        "max": 145,
+        "critical_min": 80,
+        "critical_max": 170
+      },
+      "diastolic_bp_mmhg": {
+        "label": "Huyết áp tâm trương",
+        "unit": "mmHg",
+        "min": 60,
+        "max": 90,
+        "critical_min": 50,
+        "critical_max": 110
+      },
+      "temperature_c": {
+        "label": "Nhiệt độ",
+        "unit": "°C",
+        "min": 36,
+        "max": 37.5,
+        "critical_min": 35,
+        "critical_max": 38.5
+      }
+    },
+    "P002": {
+      "heart_rate_bpm": {
+        "label": "Nhịp tim",
+        "unit": "bpm",
+        "min": 58,
+        "max": 95,
+        "critical_min": 45,
+        "critical_max": 115
+      },
+      "spo2_percent": {
+        "label": "SpO2",
+        "unit": "%",
+        "min": 93,
+        "critical_min": 90
+      },
+      "systolic_bp_mmhg": {
+        "label": "Huyết áp tâm thu",
+        "unit": "mmHg",
+        "min": 95,
+        "max": 138,
+        "critical_min": 85,
+        "critical_max": 165
+      },
+      "diastolic_bp_mmhg": {
+        "label": "Huyết áp tâm trương",
+        "unit": "mmHg",
+        "min": 60,
+        "max": 88,
+        "critical_min": 50,
+        "critical_max": 105
+      },
+      "temperature_c": {
+        "label": "Nhiệt độ",
+        "unit": "°C",
+        "min": 36.1,
+        "max": 37.4,
+        "critical_min": 35.2,
+        "critical_max": 38.4
+      }
+    },
+    "P003": {
+      "heart_rate_bpm": {
+        "label": "Nhịp tim",
+        "unit": "bpm",
+        "min": 60,
+        "max": 100,
+        "critical_min": 45,
+        "critical_max": 125
+      },
+      "spo2_percent": {
+        "label": "SpO2",
+        "unit": "%",
+        "min": 94,
+        "critical_min": 90
+      },
+      "systolic_bp_mmhg": {
+        "label": "Huyết áp tâm thu",
+        "unit": "mmHg",
+        "min": 95,
+        "max": 135,
+        "critical_min": 85,
+        "critical_max": 160
+      },
+      "diastolic_bp_mmhg": {
+        "label": "Huyết áp tâm trương",
+        "unit": "mmHg",
+        "min": 60,
+        "max": 85,
+        "critical_min": 50,
+        "critical_max": 100
+      },
+      "temperature_c": {
+        "label": "Nhiệt độ",
+        "unit": "°C",
+        "min": 36.2,
+        "max": 37.5,
+        "critical_min": 35.2,
+        "critical_max": 38.5
+      }
+    },
+    "P004": {
+      "heart_rate_bpm": {
+        "label": "Nhịp tim",
+        "unit": "bpm",
+        "min": 55,
+        "max": 95,
+        "critical_min": 45,
+        "critical_max": 115
+      },
+      "spo2_percent": {
+        "label": "SpO2",
+        "unit": "%",
+        "min": 94,
+        "critical_min": 90
+      },
+      "systolic_bp_mmhg": {
+        "label": "Huyết áp tâm thu",
+        "unit": "mmHg",
+        "min": 100,
+        "max": 140,
+        "critical_min": 85,
+        "critical_max": 165
+      },
+      "diastolic_bp_mmhg": {
+        "label": "Huyết áp tâm trương",
+        "unit": "mmHg",
+        "min": 60,
+        "max": 88,
+        "critical_min": 50,
+        "critical_max": 105
+      },
+      "temperature_c": {
+        "label": "Nhiệt độ",
+        "unit": "°C",
+        "min": 36,
+        "max": 37.3,
+        "critical_min": 35,
+        "critical_max": 38.3
+      }
+    }
+  },
+  "trend": {
+    "minimum_delta": 0.2,
+    "latest_delta_weight": 0.65
+  },
+  "anomaly": {
+    "weights": {
+      "critical": 35,
+      "warning": 18,
+      "projected_crossing": 8,
+      "z_anomaly": 6
+    },
+    "attention_cutoffs": {
+      "moderate": 20,
+      "high": 50,
+      "very_high": 75
+    },
+    "z_score_cutoff": 1.8,
+    "minimum_standard_deviation": 1,
+    "patterns": {
+      "low_spo2_high_heart_rate": {
+        "spo2_below": 92,
+        "heart_rate_above": 100,
+        "extra_bonus_spo2_below": 88,
+        "bonus": 15,
+        "increased_bonus": 20
+      },
+      "high_systolic_bp": {
+        "systolic_at_least": 155,
+        "extra_bonus_systolic_at_least": 170,
+        "bonus": 12,
+        "increased_bonus": 20
+      },
+      "high_temperature_high_heart_rate": {
+        "temperature_at_least": 38.2,
+        "heart_rate_at_least": 100,
+        "bonus": 14
+      },
+      "low_heart_rate_low_systolic_bp": {
+        "heart_rate_below": 50,
+        "systolic_below": 95,
+        "bonus": 18
+      }
+    }
+  },
+  "alerts": {
+    "cooldown_minutes": 5,
+    "escalation_minutes": {
+      "WARNING": 15,
+      "CRITICAL": 5
+    }
+  }
+}
