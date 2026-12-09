@@ -18,6 +18,7 @@ import {
   severitySurfaceStyle,
   severityTextColor,
 } from '../utils/formatters.ts';
+import { GeminiSeveritySuggestion } from './GeminiSeveritySuggestion.tsx';
 import { VitalTrendChart } from './VitalTrendChart.tsx';
 
 interface VitalsOverviewTabProps {
@@ -97,6 +98,7 @@ export function VitalsOverviewTab({
             <p className="text-[15px] leading-relaxed font-medium text-slate-900">
               {hc.caregiver_message}
             </p>
+            <GeminiSeveritySuggestion severity={latest.gemini_suggested_severity} />
 
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 pt-1">
               <span>Nguồn phân tích: <strong className="font-medium text-slate-700">{engineLabel(latest.engine)}</strong></span>

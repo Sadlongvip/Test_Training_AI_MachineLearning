@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Play, RefreshCw, Send } from 'lucide-react';
 import type { AlertTicket, Evaluation, InputReading, Patient } from '../types/clinical.ts';
 import { engineLabel, severityLabel, severityTextColor } from '../utils/formatters.ts';
+import { GeminiSeveritySuggestion } from './GeminiSeveritySuggestion.tsx';
 
 interface IoTSimulatorViewProps {
   patients: Patient[];
@@ -396,6 +397,7 @@ export function IoTSimulatorView({
               <p className="text-sm font-medium text-slate-900">
                 {lastResult.evaluation.health_check.caregiver_message}
               </p>
+              <GeminiSeveritySuggestion severity={lastResult.evaluation.gemini_suggested_severity} />
               {lastResult.alertTicket && (
                 <p className="text-teal-800 font-mono-tabular">
                   Đã tạo ticket cảnh báo: {lastResult.alertTicket.alert_id}

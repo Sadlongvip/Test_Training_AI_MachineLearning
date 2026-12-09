@@ -411,24 +411,19 @@ export function applyGuardrails(
   ruleResult: RuleResult,
   localFallback: HealthCheck,
   measuredMetrics: Record<string, number>
-): { healthCheck: HealthCheck; guardrailsApplied: string[] } {
+): { healthCheck: HealthCheck; guardrailsApplied: string[]; suggestedSeverity?: SeverityLevel } {
   const guardrailsApplied: string[] = [];
 
-  // 1. Never allow downgrading severity below Layer 1 / local
-  let severity: SeverityLevel = geminiOutput.overall_severity || localFallback.overall_severity;
-  if (
-    severity !== 'NORMAL' &&
-    severity !== 'WARNING' &&
-    severity !== 'CRITICAL' &&
-    severity !== 'UNKNOWN_THRESHOLD'
-  ) {
-    severity = localFallback.overall_severity;
-  }
-  if (SEVERITY_RANK[severity] < SEVERITY_RANK[ruleResult.overall_severity]) {
-    guardrailsApplied.push(
-      `[G1] Chặn hạ mức nghiêm trọng từ ${ruleResult.overall_severity} xuống ${severity}.`
-    );
-    severity = ruleResult.overall_severity;
+  // 1. Layer 1 determines severity; higher Gemini assessments require review.
+  const severity = ruleResult.overall_severity;
+  const aiSeverity = geminiOutput.overall_severity;
+  const validAiSeverity = aiSeverity === 'NORMAL' || aiSeverity === 'WARNING' ||
+    aiSeverity === 'CRITICAL' || aiSeverity === 'UNKNOWN_THRESHOLD';
+  const suggestedSeverity = validAiSeverity && SEVERITY_RANK[aiSeverity] > SEVERITY_RANK[severity]
+    ? aiSeverity
+    : undefined;
+  if (validAiSeverity && aiSeverity !== severity) {
+    guardrailsApplied.push(`[G1] Giữ mức ${severity} theo Lớp 1 khi Gemini trả về ${aiSeverity}.`);
   }
 
   // 2. Remove fabricated metrics or NORMAL alerts
@@ -503,6 +498,8 @@ export function applyGuardrails(
   if (!caregiverMessage) {
     caregiverMessage = localFallback.caregiver_message;
     guardrailsApplied.push('[G5] Fallback caregiver_message từ Local AI do AI trả về rỗng.');
+  } else if (aiSeverity !== severity) {
+    caregiverMessage = localFallback.caregiver_message;
   }
 
   return {
@@ -513,6 +510,7 @@ export function applyGuardrails(
       caregiver_message: caregiverMessage,
     },
     guardrailsApplied,
+    suggestedSeverity,
   };
 }
 
@@ -608,7 +606,8 @@ export async function evaluateReadingWithGemini(params: {
           'Bạn là hệ thống hỗ trợ phân tích sinh tồn lâm sàng. Dựa vào dữ liệu ẩn danh đầu vào (không nhắc tên bệnh nhân hay số điện thoại), hãy đánh giá mức độ nghiêm trọng và viết caregiver_message bằng tiếng Việt rõ ràng, ngắn gọn (tối đa 3 câu) cho điều dưỡng/người chăm sóc. Không bịa đặt chỉ số ngoài dữ liệu đo.' +
           (ruleResult.overall_severity === 'CRITICAL'
             ? ' Với cảnh báo cấp cứu, caregiver_message chỉ tóm tắt các chỉ số bất thường, không đưa ra hướng xử trí.'
-            : ''),
+            : '') +
+          ' Nếu đề xuất mức nghiêm trọng khác Lớp 1, ghi mức đề xuất trong overall_severity. Không yêu cầu kích hoạt tuyến cấp cứu trong caregiver_message.',
         responseMimeType: 'application/json',
         thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         responseSchema: {
@@ -638,13 +637,14 @@ export async function evaluateReadingWithGemini(params: {
     });
     const aiLatencyMs = Date.now() - aiStart;
     const parsed = JSON.parse((response.text ?? '{}').trim()) as Partial<HealthCheck>;
-    const { healthCheck, guardrailsApplied } = applyGuardrails(
+    const { healthCheck, guardrailsApplied, suggestedSeverity } = applyGuardrails(
       parsed, ruleResult, localHealthCheck, evaluation.metrics
     );
     const usage = response.usageMetadata;
     return {
       ...evaluation,
       health_check: healthCheck,
+      gemini_suggested_severity: suggestedSeverity,
       engine: 'gemini+guardrails',
       model: DEFAULT_MODEL,
       ai_called: true,
@@ -681,7 +681,7 @@ export function createAlertTicketIfNeeded(params: {
   cooldownMinutes: number;
 }): { alertTicket: AlertTicket | null; suppressedByCooldown: boolean } {
   const { evaluation, patient, existingAlerts, cooldownMinutes } = params;
-  const sev = evaluation.health_check.overall_severity;
+  const sev = evaluation.rule_result.overall_severity;
 
   if (sev !== 'WARNING' && sev !== 'CRITICAL') {
     return { alertTicket: null, suppressedByCooldown: false };
@@ -718,6 +718,7 @@ export function createAlertTicketIfNeeded(params: {
     resolved_at: null,
     alerts: evaluation.health_check.alerts,
     caregiver_message: evaluation.health_check.caregiver_message,
+    gemini_suggested_severity: evaluation.gemini_suggested_severity,
     escalation: isCritical
       ? {
           tier: 1,

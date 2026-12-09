@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { AlertTriangle, Bell, Check, CheckCircle2, Clock } from 'lucide-react';
 import type { AlertStatus, AlertTicket, Patient } from '../types/clinical.ts';
 import { formatDateTime, severityLabel, severityTextColor } from '../utils/formatters.ts';
+import { GeminiSeveritySuggestion } from './GeminiSeveritySuggestion.tsx';
 
 interface AlertQueueViewProps {
   alerts: AlertTicket[];
@@ -163,6 +164,7 @@ export function AlertQueueView({
                     <p className="text-sm text-slate-800 leading-relaxed">
                       {ticket.caregiver_message}
                     </p>
+                    <GeminiSeveritySuggestion severity={ticket.gemini_suggested_severity} />
                     {ticket.gemini_note && (
                       <p className="text-sm text-slate-600 leading-relaxed">
                         <strong>Ghi chú Gemini</strong> · {ticket.gemini_note}

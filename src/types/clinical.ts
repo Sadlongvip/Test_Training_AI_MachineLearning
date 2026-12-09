@@ -114,6 +114,7 @@ export interface Evaluation {
   rule_result: RuleResult;
   local_risk: LocalRisk;
   health_check: HealthCheck;
+  gemini_suggested_severity?: SeverityLevel;
   engine: EngineType;
   model: string | null;
   ai_called: boolean;
@@ -146,6 +147,7 @@ export interface AlertTicket {
   resolved_at: string | null;
   resolution_note?: string;
   gemini_note?: string;
+  gemini_suggested_severity?: SeverityLevel;
   alerts: HealthCheckAlert[];
   caregiver_message: string;
   escalation: AlertEscalation;
