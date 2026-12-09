@@ -2,7 +2,6 @@ import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import crypto from 'node:crypto';
 import type {
   AlertTicket,
-  EngineType,
   Evaluation,
   HealthCheck,
   HealthCheckAlert,
@@ -15,7 +14,6 @@ import type {
   RuleFinding,
   RuleResult,
   SeverityLevel,
-  TokenUsage,
   ZAnomaly,
 } from '../src/types/clinical.ts';
 
@@ -541,14 +539,12 @@ export function isGeminiAvailable(): boolean {
   return getAiClient() !== null;
 }
 
-export async function evaluateReadingWithPipeline(params: {
+export function evaluateReadingLocally(params: {
   patient: Patient;
   rawReading: InputReading;
   history: Evaluation[];
   seqFallback: number;
-  useGemini: boolean;
-  historyLimit?: number;
-}): Promise<Evaluation> {
+}): Evaluation {
   const startMs = Date.now();
   const normalized = normalizeReading(params.rawReading, params.seqFallback);
 
@@ -561,120 +557,121 @@ export async function evaluateReadingWithPipeline(params: {
     ruleResult,
     params.history
   );
-  const localHealthCheck = buildLocalHealthCheck(ruleResult, localRisk);
-
-  let engine: EngineType = ruleResult.any_trigger ? 'local_ai' : 'rules_only';
-  let healthCheck: HealthCheck = localHealthCheck;
-  let aiCalled = false;
-  let aiError: string | null = null;
-  let aiLatencyMs = 0;
-  let usage: TokenUsage | null = null;
-  let guardrailsApplied: string[] = [];
-  let modelUsed: string | null = null;
-
-  // Layer 3 only when any_trigger is true AND useGemini is true
-  if (ruleResult.any_trigger && params.useGemini) {
-    const ai = getAiClient();
-    if (!ai) {
-      engine = 'local_ai_fallback';
-      aiError = 'Chưa cấu hình GEMINI_API_KEY hợp lệ — sử dụng đánh giá Local AI.';
-    } else {
-      const payload = buildGeminiPayload(
-        params.patient,
-        normalized,
-        params.history,
-        ruleResult,
-        localRisk,
-        params.historyLimit ?? 5
-      );
-      const aiStart = Date.now();
-      try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 18000);
-        const response = await ai.models.generateContent({
-          model: DEFAULT_MODEL,
-          contents: JSON.stringify(payload),
-          config: {
-            systemInstruction:
-              'Bạn là hệ thống hỗ trợ phân tích sinh tồn lâm sàng. Dựa vào dữ liệu ẩn danh đầu vào (không nhắc tên bệnh nhân hay số điện thoại), hãy đánh giá mức độ nghiêm trọng và viết caregiver_message bằng tiếng Việt rõ ràng, ngắn gọn (tối đa 3 câu) cho điều dưỡng/người chăm sóc. Không bịa đặt chỉ số ngoài dữ liệu đo.',
-            responseMimeType: 'application/json',
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                is_exceeded: { type: Type.BOOLEAN },
-                overall_severity: {
-                  type: Type.STRING,
-                  description: 'NORMAL, WARNING, or CRITICAL',
-                },
-                alerts: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      metric_name: { type: Type.STRING },
-                      measured_value: { type: Type.NUMBER },
-                      allowed_range: { type: Type.STRING },
-                      status: { type: Type.STRING },
-                    },
-                  },
-                },
-                caregiver_message: { type: Type.STRING },
-              },
-            },
-          },
-        });
-        clearTimeout(timeout);
-        aiLatencyMs = Date.now() - aiStart;
-        const parsed = JSON.parse((response.text ?? '{}').trim()) as Partial<HealthCheck>;
-        const guarded = applyGuardrails(
-          parsed,
-          ruleResult,
-          localHealthCheck,
-          normalized.metrics
-        );
-        healthCheck = guarded.healthCheck;
-        guardrailsApplied = guarded.guardrailsApplied;
-        engine = 'gemini+guardrails';
-        aiCalled = true;
-        modelUsed = DEFAULT_MODEL;
-        if (response.usageMetadata) {
-          usage = {
-            promptTokenCount: response.usageMetadata.promptTokenCount,
-            candidatesTokenCount: response.usageMetadata.candidatesTokenCount,
-            totalTokenCount: response.usageMetadata.totalTokenCount,
-          };
-        }
-      } catch (err) {
-        aiLatencyMs = Date.now() - aiStart;
-        engine = 'local_ai_fallback';
-        aiError =
-          err instanceof Error
-            ? `Fallback Local AI (${err.message.slice(0, 120)})`
-            : 'Fallback Local AI do lỗi kết nối Gemini.';
-      }
-    }
-  }
-
   return {
-    patient_id: normalized.patient_id,
-    reading_id: normalized.reading_id,
-    device_id: normalized.device_id,
-    timestamp: normalized.timestamp,
-    metrics: normalized.metrics,
+    ...normalized,
     rule_result: ruleResult,
     local_risk: localRisk,
-    health_check: healthCheck,
-    engine,
-    model: modelUsed ?? (params.useGemini ? DEFAULT_MODEL : null),
-    ai_called: aiCalled,
-    ai_error: aiError,
-    guardrails_applied: guardrailsApplied,
+    health_check: buildLocalHealthCheck(ruleResult, localRisk),
+    engine: ruleResult.any_trigger ? 'local_ai' : 'rules_only',
+    model: null,
+    ai_called: false,
+    ai_error: null,
+    guardrails_applied: [],
     latency_ms: Math.max(1, Date.now() - startMs),
-    ai_latency_ms: aiLatencyMs,
-    usage,
+    ai_latency_ms: 0,
+    usage: null,
     disclaimer: CLINICAL_DISCLAIMER,
   };
+}
+
+export async function evaluateReadingWithGemini(params: {
+  patient: Patient;
+  evaluation: Evaluation;
+  history: Evaluation[];
+  historyLimit: number;
+}): Promise<Evaluation> {
+  const { patient, evaluation, history, historyLimit } = params;
+  const { rule_result: ruleResult, health_check: localHealthCheck, local_risk: localRisk } = evaluation;
+  if (!ruleResult.any_trigger) return { ...evaluation, model: DEFAULT_MODEL };
+
+  const ai = getAiClient();
+  if (!ai) {
+    return {
+      ...evaluation,
+      model: DEFAULT_MODEL,
+      engine: 'local_ai_fallback',
+      ai_error: 'Chưa cấu hình GEMINI_API_KEY hợp lệ — sử dụng đánh giá Local AI.',
+    };
+  }
+
+  const payload = buildGeminiPayload(patient, evaluation, history, ruleResult, localRisk, historyLimit);
+  const aiStart = Date.now();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 18000);
+  try {
+    const response = await ai.models.generateContent({
+      model: DEFAULT_MODEL,
+      contents: JSON.stringify(payload),
+      config: {
+        abortSignal: controller.signal,
+        systemInstruction:
+          'Bạn là hệ thống hỗ trợ phân tích sinh tồn lâm sàng. Dựa vào dữ liệu ẩn danh đầu vào (không nhắc tên bệnh nhân hay số điện thoại), hãy đánh giá mức độ nghiêm trọng và viết caregiver_message bằng tiếng Việt rõ ràng, ngắn gọn (tối đa 3 câu) cho điều dưỡng/người chăm sóc. Không bịa đặt chỉ số ngoài dữ liệu đo.' +
+          (ruleResult.overall_severity === 'CRITICAL'
+            ? ' Với cảnh báo cấp cứu, caregiver_message chỉ tóm tắt các chỉ số bất thường, không đưa ra hướng xử trí.'
+            : ''),
+        responseMimeType: 'application/json',
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            is_exceeded: { type: Type.BOOLEAN },
+            overall_severity: {
+              type: Type.STRING,
+              description: 'NORMAL, WARNING, or CRITICAL',
+            },
+            alerts: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  metric_name: { type: Type.STRING },
+                  measured_value: { type: Type.NUMBER },
+                  allowed_range: { type: Type.STRING },
+                  status: { type: Type.STRING },
+                },
+              },
+            },
+            caregiver_message: { type: Type.STRING },
+          },
+        },
+      },
+    });
+    const aiLatencyMs = Date.now() - aiStart;
+    const parsed = JSON.parse((response.text ?? '{}').trim()) as Partial<HealthCheck>;
+    const { healthCheck, guardrailsApplied } = applyGuardrails(
+      parsed, ruleResult, localHealthCheck, evaluation.metrics
+    );
+    const usage = response.usageMetadata;
+    return {
+      ...evaluation,
+      health_check: healthCheck,
+      engine: 'gemini+guardrails',
+      model: DEFAULT_MODEL,
+      ai_called: true,
+      ai_latency_ms: aiLatencyMs,
+      guardrails_applied: guardrailsApplied,
+      latency_ms: evaluation.latency_ms + Date.now() - aiStart,
+      usage: usage ? {
+        promptTokenCount: usage.promptTokenCount,
+        candidatesTokenCount: usage.candidatesTokenCount,
+        totalTokenCount: usage.totalTokenCount,
+      } : null,
+    };
+  } catch (err) {
+    const aiLatencyMs = Date.now() - aiStart;
+    return {
+      ...evaluation,
+      engine: 'local_ai_fallback',
+      model: DEFAULT_MODEL,
+      ai_error: err instanceof Error
+        ? `Fallback Local AI (${err.message.slice(0, 120)})`
+        : 'Fallback Local AI do lỗi kết nối Gemini.',
+      ai_latency_ms: aiLatencyMs,
+      latency_ms: evaluation.latency_ms + aiLatencyMs,
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 export function createAlertTicketIfNeeded(params: {

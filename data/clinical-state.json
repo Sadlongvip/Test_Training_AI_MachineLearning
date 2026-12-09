@@ -15481,6 +15481,248 @@
         "ai_latency_ms": 0,
         "usage": null,
         "disclaimer": "Cảnh báo hỗ trợ theo dõi sinh tồn tự động, không thay thế chẩn đoán hoặc quyết định lâm sàng trực tiếp của bác sĩ."
+      },
+      {
+        "patient_id": "P001",
+        "reading_id": "R_0101",
+        "device_id": "ESP32_SIM_P001",
+        "timestamp": "2026-12-09T07:23:56.568Z",
+        "metrics": {
+          "heart_rate_bpm": 75,
+          "spo2_percent": 98,
+          "systolic_bp_mmhg": 123,
+          "diastolic_bp_mmhg": 74,
+          "temperature_c": 36.9
+        },
+        "rule_result": {
+          "any_trigger": false,
+          "overall_severity": "NORMAL",
+          "findings": [
+            {
+              "metric_name": "heart_rate_bpm",
+              "label": "Nhịp tim",
+              "measured_value": 75,
+              "unit": "bpm",
+              "allowed_range": "55 - 100 bpm (nguy kịch < 40 hoặc > 120)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": "rising",
+              "projected_next": 76,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "spo2_percent",
+              "label": "SpO2",
+              "measured_value": 98,
+              "unit": "%",
+              "allowed_range": ">= 90 % (nguy kịch < 88)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": null,
+              "projected_next": null,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "systolic_bp_mmhg",
+              "label": "Huyết áp tâm thu",
+              "measured_value": 123,
+              "unit": "mmHg",
+              "allowed_range": "95 - 145 mmHg (nguy kịch < 80 hoặc > 170)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": "rising",
+              "projected_next": 124,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "diastolic_bp_mmhg",
+              "label": "Huyết áp tâm trương",
+              "measured_value": 74,
+              "unit": "mmHg",
+              "allowed_range": "60 - 90 mmHg (nguy kịch < 50 hoặc > 110)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": "falling",
+              "projected_next": 73.7,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "temperature_c",
+              "label": "Nhiệt độ",
+              "measured_value": 36.9,
+              "unit": "°C",
+              "allowed_range": "36 - 37.5 °C (nguy kịch < 35 hoặc > 38.5)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": null,
+              "projected_next": null,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            }
+          ]
+        },
+        "local_risk": {
+          "risk_score": 12,
+          "risk_level": "LOW",
+          "patterns": [],
+          "z_anomalies": [
+            {
+              "metric_name": "heart_rate_bpm",
+              "label": "Nhịp tim",
+              "z_score": -2.37,
+              "baseline_mean": 112.4,
+              "measured_value": 75
+            },
+            {
+              "metric_name": "spo2_percent",
+              "label": "SpO2",
+              "z_score": 2.13,
+              "baseline_mean": 89.7,
+              "measured_value": 98
+            }
+          ],
+          "insights": []
+        },
+        "health_check": {
+          "is_exceeded": false,
+          "overall_severity": "NORMAL",
+          "alerts": [],
+          "caregiver_message": "Tất cả chỉ số sinh tồn của bệnh nhân đang ở mức ổn định bình thường."
+        },
+        "engine": "rules_only",
+        "model": "gemini-4-hydrogen",
+        "ai_called": false,
+        "ai_error": null,
+        "guardrails_applied": [],
+        "latency_ms": 2,
+        "ai_latency_ms": 0,
+        "usage": null,
+        "disclaimer": "Cảnh báo hỗ trợ theo dõi sinh tồn tự động, không thay thế chẩn đoán hoặc quyết định lâm sàng trực tiếp của bác sĩ."
+      },
+      {
+        "patient_id": "P001",
+        "reading_id": "R_0105",
+        "device_id": "ESP32_SIM_P001",
+        "timestamp": "2026-12-09T07:24:00.579Z",
+        "metrics": {
+          "heart_rate_bpm": 75,
+          "spo2_percent": 98,
+          "systolic_bp_mmhg": 125,
+          "diastolic_bp_mmhg": 74,
+          "temperature_c": 36.9
+        },
+        "rule_result": {
+          "any_trigger": false,
+          "overall_severity": "NORMAL",
+          "findings": [
+            {
+              "metric_name": "heart_rate_bpm",
+              "label": "Nhịp tim",
+              "measured_value": 75,
+              "unit": "bpm",
+              "allowed_range": "55 - 100 bpm (nguy kịch < 40 hoặc > 120)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": null,
+              "projected_next": null,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "spo2_percent",
+              "label": "SpO2",
+              "measured_value": 98,
+              "unit": "%",
+              "allowed_range": ">= 90 % (nguy kịch < 88)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": null,
+              "projected_next": null,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "systolic_bp_mmhg",
+              "label": "Huyết áp tâm thu",
+              "measured_value": 125,
+              "unit": "mmHg",
+              "allowed_range": "95 - 145 mmHg (nguy kịch < 80 hoặc > 170)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": "rising",
+              "projected_next": 127,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "diastolic_bp_mmhg",
+              "label": "Huyết áp tâm trương",
+              "measured_value": 74,
+              "unit": "mmHg",
+              "allowed_range": "60 - 90 mmHg (nguy kịch < 50 hoặc > 110)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": null,
+              "projected_next": null,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "temperature_c",
+              "label": "Nhiệt độ",
+              "measured_value": 36.9,
+              "unit": "°C",
+              "allowed_range": "36 - 37.5 °C (nguy kịch < 35 hoặc > 38.5)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": null,
+              "projected_next": null,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            }
+          ]
+        },
+        "local_risk": {
+          "risk_score": 12,
+          "risk_level": "LOW",
+          "patterns": [],
+          "z_anomalies": [
+            {
+              "metric_name": "heart_rate_bpm",
+              "label": "Nhịp tim",
+              "z_score": -2.31,
+              "baseline_mean": 112.1,
+              "measured_value": 75
+            },
+            {
+              "metric_name": "spo2_percent",
+              "label": "SpO2",
+              "z_score": 2.07,
+              "baseline_mean": 89.8,
+              "measured_value": 98
+            }
+          ],
+          "insights": []
+        },
+        "health_check": {
+          "is_exceeded": false,
+          "overall_severity": "NORMAL",
+          "alerts": [],
+          "caregiver_message": "Tất cả chỉ số sinh tồn của bệnh nhân đang ở mức ổn định bình thường."
+        },
+        "engine": "rules_only",
+        "model": "gemini-4-hydrogen",
+        "ai_called": false,
+        "ai_error": null,
+        "guardrails_applied": [],
+        "latency_ms": 1,
+        "ai_latency_ms": 0,
+        "usage": null,
+        "disclaimer": "Cảnh báo hỗ trợ theo dõi sinh tồn tự động, không thay thế chẩn đoán hoặc quyết định lâm sàng trực tiếp của bác sĩ."
       }
     ],
     "P002": [
@@ -29560,6 +29802,226 @@
         "ai_latency_ms": 0,
         "usage": null,
         "disclaimer": "Cảnh báo hỗ trợ theo dõi sinh tồn tự động, không thay thế chẩn đoán hoặc quyết định lâm sàng trực tiếp của bác sĩ."
+      },
+      {
+        "patient_id": "P002",
+        "reading_id": "R_0102",
+        "device_id": "ESP32_SIM_P002",
+        "timestamp": "2026-12-09T07:23:56.600Z",
+        "metrics": {
+          "heart_rate_bpm": 81,
+          "spo2_percent": 97,
+          "systolic_bp_mmhg": 117,
+          "diastolic_bp_mmhg": 70,
+          "temperature_c": 36.7
+        },
+        "rule_result": {
+          "any_trigger": false,
+          "overall_severity": "NORMAL",
+          "findings": [
+            {
+              "metric_name": "heart_rate_bpm",
+              "label": "Nhịp tim",
+              "measured_value": 81,
+              "unit": "bpm",
+              "allowed_range": "58 - 95 bpm (nguy kịch < 45 hoặc > 115)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": "rising",
+              "projected_next": 82,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "spo2_percent",
+              "label": "SpO2",
+              "measured_value": 97,
+              "unit": "%",
+              "allowed_range": ">= 93 % (nguy kịch < 90)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": null,
+              "projected_next": null,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "systolic_bp_mmhg",
+              "label": "Huyết áp tâm thu",
+              "measured_value": 117,
+              "unit": "mmHg",
+              "allowed_range": "95 - 138 mmHg (nguy kịch < 85 hoặc > 165)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": "rising",
+              "projected_next": 117.6,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "diastolic_bp_mmhg",
+              "label": "Huyết áp tâm trương",
+              "measured_value": 70,
+              "unit": "mmHg",
+              "allowed_range": "60 - 88 mmHg (nguy kịch < 50 hoặc > 105)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": null,
+              "projected_next": null,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "temperature_c",
+              "label": "Nhiệt độ",
+              "measured_value": 36.7,
+              "unit": "°C",
+              "allowed_range": "36.1 - 37.4 °C (nguy kịch < 35.2 hoặc > 38.4)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": null,
+              "projected_next": null,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            }
+          ]
+        },
+        "local_risk": {
+          "risk_score": 6,
+          "risk_level": "LOW",
+          "patterns": [],
+          "z_anomalies": [
+            {
+              "metric_name": "heart_rate_bpm",
+              "label": "Nhịp tim",
+              "z_score": -1.88,
+              "baseline_mean": 110,
+              "measured_value": 81
+            }
+          ],
+          "insights": []
+        },
+        "health_check": {
+          "is_exceeded": false,
+          "overall_severity": "NORMAL",
+          "alerts": [],
+          "caregiver_message": "Tất cả chỉ số sinh tồn của bệnh nhân đang ở mức ổn định bình thường."
+        },
+        "engine": "rules_only",
+        "model": "gemini-4-hydrogen",
+        "ai_called": false,
+        "ai_error": null,
+        "guardrails_applied": [],
+        "latency_ms": 1,
+        "ai_latency_ms": 0,
+        "usage": null,
+        "disclaimer": "Cảnh báo hỗ trợ theo dõi sinh tồn tự động, không thay thế chẩn đoán hoặc quyết định lâm sàng trực tiếp của bác sĩ."
+      },
+      {
+        "patient_id": "P002",
+        "reading_id": "R_0106",
+        "device_id": "ESP32_SIM_P002",
+        "timestamp": "2026-12-09T07:24:00.606Z",
+        "metrics": {
+          "heart_rate_bpm": 83,
+          "spo2_percent": 97,
+          "systolic_bp_mmhg": 119,
+          "diastolic_bp_mmhg": 70,
+          "temperature_c": 36.7
+        },
+        "rule_result": {
+          "any_trigger": false,
+          "overall_severity": "NORMAL",
+          "findings": [
+            {
+              "metric_name": "heart_rate_bpm",
+              "label": "Nhịp tim",
+              "measured_value": 83,
+              "unit": "bpm",
+              "allowed_range": "58 - 95 bpm (nguy kịch < 45 hoặc > 115)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": "rising",
+              "projected_next": 85,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "spo2_percent",
+              "label": "SpO2",
+              "measured_value": 97,
+              "unit": "%",
+              "allowed_range": ">= 93 % (nguy kịch < 90)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": null,
+              "projected_next": null,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "systolic_bp_mmhg",
+              "label": "Huyết áp tâm thu",
+              "measured_value": 119,
+              "unit": "mmHg",
+              "allowed_range": "95 - 138 mmHg (nguy kịch < 85 hoặc > 165)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": "rising",
+              "projected_next": 121,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "diastolic_bp_mmhg",
+              "label": "Huyết áp tâm trương",
+              "measured_value": 70,
+              "unit": "mmHg",
+              "allowed_range": "60 - 88 mmHg (nguy kịch < 50 hoặc > 105)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": null,
+              "projected_next": null,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "temperature_c",
+              "label": "Nhiệt độ",
+              "measured_value": 36.7,
+              "unit": "°C",
+              "allowed_range": "36.1 - 37.4 °C (nguy kịch < 35.2 hoặc > 38.4)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": null,
+              "projected_next": null,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            }
+          ]
+        },
+        "local_risk": {
+          "risk_score": 0,
+          "risk_level": "LOW",
+          "patterns": [],
+          "z_anomalies": [],
+          "insights": []
+        },
+        "health_check": {
+          "is_exceeded": false,
+          "overall_severity": "NORMAL",
+          "alerts": [],
+          "caregiver_message": "Tất cả chỉ số sinh tồn của bệnh nhân đang ở mức ổn định bình thường."
+        },
+        "engine": "rules_only",
+        "model": "gemini-4-hydrogen",
+        "ai_called": false,
+        "ai_error": null,
+        "guardrails_applied": [],
+        "latency_ms": 1,
+        "ai_latency_ms": 0,
+        "usage": null,
+        "disclaimer": "Cảnh báo hỗ trợ theo dõi sinh tồn tự động, không thay thế chẩn đoán hoặc quyết định lâm sàng trực tiếp của bác sĩ."
       }
     ],
     "P003": [
@@ -43116,6 +43578,234 @@
               "z_score": -2.34,
               "baseline_mean": 115.5,
               "measured_value": 80
+            }
+          ],
+          "insights": []
+        },
+        "health_check": {
+          "is_exceeded": false,
+          "overall_severity": "NORMAL",
+          "alerts": [],
+          "caregiver_message": "Tất cả chỉ số sinh tồn của bệnh nhân đang ở mức ổn định bình thường."
+        },
+        "engine": "rules_only",
+        "model": "gemini-4-hydrogen",
+        "ai_called": false,
+        "ai_error": null,
+        "guardrails_applied": [],
+        "latency_ms": 1,
+        "ai_latency_ms": 0,
+        "usage": null,
+        "disclaimer": "Cảnh báo hỗ trợ theo dõi sinh tồn tự động, không thay thế chẩn đoán hoặc quyết định lâm sàng trực tiếp của bác sĩ."
+      },
+      {
+        "patient_id": "P003",
+        "reading_id": "R_0103",
+        "device_id": "ESP32_SIM_P003",
+        "timestamp": "2026-12-09T07:23:56.621Z",
+        "metrics": {
+          "heart_rate_bpm": 81,
+          "spo2_percent": 96,
+          "systolic_bp_mmhg": 118,
+          "diastolic_bp_mmhg": 79,
+          "temperature_c": 37.1
+        },
+        "rule_result": {
+          "any_trigger": false,
+          "overall_severity": "NORMAL",
+          "findings": [
+            {
+              "metric_name": "heart_rate_bpm",
+              "label": "Nhịp tim",
+              "measured_value": 81,
+              "unit": "bpm",
+              "allowed_range": "60 - 100 bpm (nguy kịch < 45 hoặc > 125)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": "rising",
+              "projected_next": 82,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "spo2_percent",
+              "label": "SpO2",
+              "measured_value": 96,
+              "unit": "%",
+              "allowed_range": ">= 94 % (nguy kịch < 90)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": "falling",
+              "projected_next": 95.3,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "systolic_bp_mmhg",
+              "label": "Huyết áp tâm thu",
+              "measured_value": 118,
+              "unit": "mmHg",
+              "allowed_range": "95 - 135 mmHg (nguy kịch < 85 hoặc > 160)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": "falling",
+              "projected_next": 116,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "diastolic_bp_mmhg",
+              "label": "Huyết áp tâm trương",
+              "measured_value": 79,
+              "unit": "mmHg",
+              "allowed_range": "60 - 85 mmHg (nguy kịch < 50 hoặc > 100)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": "rising",
+              "projected_next": 79.7,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "temperature_c",
+              "label": "Nhiệt độ",
+              "measured_value": 37.1,
+              "unit": "°C",
+              "allowed_range": "36.2 - 37.5 °C (nguy kịch < 35.2 hoặc > 38.5)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": null,
+              "projected_next": null,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            }
+          ]
+        },
+        "local_risk": {
+          "risk_score": 6,
+          "risk_level": "LOW",
+          "patterns": [],
+          "z_anomalies": [
+            {
+              "metric_name": "heart_rate_bpm",
+              "label": "Nhịp tim",
+              "z_score": -2.21,
+              "baseline_mean": 115.1,
+              "measured_value": 81
+            }
+          ],
+          "insights": []
+        },
+        "health_check": {
+          "is_exceeded": false,
+          "overall_severity": "NORMAL",
+          "alerts": [],
+          "caregiver_message": "Tất cả chỉ số sinh tồn của bệnh nhân đang ở mức ổn định bình thường."
+        },
+        "engine": "rules_only",
+        "model": "gemini-4-hydrogen",
+        "ai_called": false,
+        "ai_error": null,
+        "guardrails_applied": [],
+        "latency_ms": 1,
+        "ai_latency_ms": 0,
+        "usage": null,
+        "disclaimer": "Cảnh báo hỗ trợ theo dõi sinh tồn tự động, không thay thế chẩn đoán hoặc quyết định lâm sàng trực tiếp của bác sĩ."
+      },
+      {
+        "patient_id": "P003",
+        "reading_id": "R_0107",
+        "device_id": "ESP32_SIM_P003",
+        "timestamp": "2026-12-09T07:24:00.620Z",
+        "metrics": {
+          "heart_rate_bpm": 79,
+          "spo2_percent": 96,
+          "systolic_bp_mmhg": 120,
+          "diastolic_bp_mmhg": 80,
+          "temperature_c": 37.1
+        },
+        "rule_result": {
+          "any_trigger": false,
+          "overall_severity": "NORMAL",
+          "findings": [
+            {
+              "metric_name": "heart_rate_bpm",
+              "label": "Nhịp tim",
+              "measured_value": 79,
+              "unit": "bpm",
+              "allowed_range": "60 - 100 bpm (nguy kịch < 45 hoặc > 125)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": "falling",
+              "projected_next": 78,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "spo2_percent",
+              "label": "SpO2",
+              "measured_value": 96,
+              "unit": "%",
+              "allowed_range": ">= 94 % (nguy kịch < 90)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": null,
+              "projected_next": null,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "systolic_bp_mmhg",
+              "label": "Huyết áp tâm thu",
+              "measured_value": 120,
+              "unit": "mmHg",
+              "allowed_range": "95 - 135 mmHg (nguy kịch < 85 hoặc > 160)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": "rising",
+              "projected_next": 120.6,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "diastolic_bp_mmhg",
+              "label": "Huyết áp tâm trương",
+              "measured_value": 80,
+              "unit": "mmHg",
+              "allowed_range": "60 - 85 mmHg (nguy kịch < 50 hoặc > 100)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": "rising",
+              "projected_next": 81,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "temperature_c",
+              "label": "Nhiệt độ",
+              "measured_value": 37.1,
+              "unit": "°C",
+              "allowed_range": "36.2 - 37.5 °C (nguy kịch < 35.2 hoặc > 38.5)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": null,
+              "projected_next": null,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            }
+          ]
+        },
+        "local_risk": {
+          "risk_score": 6,
+          "risk_level": "LOW",
+          "patterns": [],
+          "z_anomalies": [
+            {
+              "metric_name": "heart_rate_bpm",
+              "label": "Nhịp tim",
+              "z_score": -2.28,
+              "baseline_mean": 114.8,
+              "measured_value": 79
             }
           ],
           "insights": []
@@ -58366,6 +59056,276 @@
               "z_score": -1.84,
               "baseline_mean": 92.7,
               "measured_value": 79
+            }
+          ],
+          "insights": []
+        },
+        "health_check": {
+          "is_exceeded": false,
+          "overall_severity": "NORMAL",
+          "alerts": [],
+          "caregiver_message": "Tất cả chỉ số sinh tồn của bệnh nhân đang ở mức ổn định bình thường."
+        },
+        "engine": "rules_only",
+        "model": "gemini-4-hydrogen",
+        "ai_called": false,
+        "ai_error": null,
+        "guardrails_applied": [],
+        "latency_ms": 1,
+        "ai_latency_ms": 0,
+        "usage": null,
+        "disclaimer": "Cảnh báo hỗ trợ theo dõi sinh tồn tự động, không thay thế chẩn đoán hoặc quyết định lâm sàng trực tiếp của bác sĩ."
+      },
+      {
+        "patient_id": "P004",
+        "reading_id": "R_0104",
+        "device_id": "ESP32_SIM_P004",
+        "timestamp": "2026-12-09T07:23:56.634Z",
+        "metrics": {
+          "heart_rate_bpm": 77,
+          "spo2_percent": 98,
+          "systolic_bp_mmhg": 111,
+          "diastolic_bp_mmhg": 78,
+          "temperature_c": 36.5
+        },
+        "rule_result": {
+          "any_trigger": false,
+          "overall_severity": "NORMAL",
+          "findings": [
+            {
+              "metric_name": "heart_rate_bpm",
+              "label": "Nhịp tim",
+              "measured_value": 77,
+              "unit": "bpm",
+              "allowed_range": "55 - 95 bpm (nguy kịch < 45 hoặc > 115)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": null,
+              "projected_next": null,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "spo2_percent",
+              "label": "SpO2",
+              "measured_value": 98,
+              "unit": "%",
+              "allowed_range": ">= 94 % (nguy kịch < 90)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": null,
+              "projected_next": null,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "systolic_bp_mmhg",
+              "label": "Huyết áp tâm thu",
+              "measured_value": 111,
+              "unit": "mmHg",
+              "allowed_range": "100 - 140 mmHg (nguy kịch < 85 hoặc > 165)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": "falling",
+              "projected_next": 109.3,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "diastolic_bp_mmhg",
+              "label": "Huyết áp tâm trương",
+              "measured_value": 78,
+              "unit": "mmHg",
+              "allowed_range": "60 - 88 mmHg (nguy kịch < 50 hoặc > 105)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": "falling",
+              "projected_next": 77.7,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "temperature_c",
+              "label": "Nhiệt độ",
+              "measured_value": 36.5,
+              "unit": "°C",
+              "allowed_range": "36 - 37.3 °C (nguy kịch < 35 hoặc > 38.3)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": null,
+              "projected_next": null,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            }
+          ]
+        },
+        "local_risk": {
+          "risk_score": 24,
+          "risk_level": "MODERATE",
+          "patterns": [],
+          "z_anomalies": [
+            {
+              "metric_name": "heart_rate_bpm",
+              "label": "Nhịp tim",
+              "z_score": -2.24,
+              "baseline_mean": 110.1,
+              "measured_value": 77
+            },
+            {
+              "metric_name": "spo2_percent",
+              "label": "SpO2",
+              "z_score": 2.24,
+              "baseline_mean": 89.5,
+              "measured_value": 98
+            },
+            {
+              "metric_name": "systolic_bp_mmhg",
+              "label": "Huyết áp tâm thu",
+              "z_score": -2.82,
+              "baseline_mean": 149.4,
+              "measured_value": 111
+            },
+            {
+              "metric_name": "diastolic_bp_mmhg",
+              "label": "Huyết áp tâm trương",
+              "z_score": -1.94,
+              "baseline_mean": 92.6,
+              "measured_value": 78
+            }
+          ],
+          "insights": []
+        },
+        "health_check": {
+          "is_exceeded": false,
+          "overall_severity": "NORMAL",
+          "alerts": [],
+          "caregiver_message": "Tất cả chỉ số sinh tồn của bệnh nhân đang ở mức ổn định bình thường."
+        },
+        "engine": "rules_only",
+        "model": "gemini-4-hydrogen",
+        "ai_called": false,
+        "ai_error": null,
+        "guardrails_applied": [],
+        "latency_ms": 1,
+        "ai_latency_ms": 0,
+        "usage": null,
+        "disclaimer": "Cảnh báo hỗ trợ theo dõi sinh tồn tự động, không thay thế chẩn đoán hoặc quyết định lâm sàng trực tiếp của bác sĩ."
+      },
+      {
+        "patient_id": "P004",
+        "reading_id": "R_0108",
+        "device_id": "ESP32_SIM_P004",
+        "timestamp": "2026-12-09T07:24:00.633Z",
+        "metrics": {
+          "heart_rate_bpm": 77,
+          "spo2_percent": 97,
+          "systolic_bp_mmhg": 113,
+          "diastolic_bp_mmhg": 77,
+          "temperature_c": 36.5
+        },
+        "rule_result": {
+          "any_trigger": false,
+          "overall_severity": "NORMAL",
+          "findings": [
+            {
+              "metric_name": "heart_rate_bpm",
+              "label": "Nhịp tim",
+              "measured_value": 77,
+              "unit": "bpm",
+              "allowed_range": "55 - 95 bpm (nguy kịch < 45 hoặc > 115)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": null,
+              "projected_next": null,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "spo2_percent",
+              "label": "SpO2",
+              "measured_value": 97,
+              "unit": "%",
+              "allowed_range": ">= 94 % (nguy kịch < 90)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": "falling",
+              "projected_next": 96.3,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "systolic_bp_mmhg",
+              "label": "Huyết áp tâm thu",
+              "measured_value": 113,
+              "unit": "mmHg",
+              "allowed_range": "100 - 140 mmHg (nguy kịch < 85 hoặc > 165)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": "rising",
+              "projected_next": 113.6,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "diastolic_bp_mmhg",
+              "label": "Huyết áp tâm trương",
+              "measured_value": 77,
+              "unit": "mmHg",
+              "allowed_range": "60 - 88 mmHg (nguy kịch < 50 hoặc > 105)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": "falling",
+              "projected_next": 76,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            },
+            {
+              "metric_name": "temperature_c",
+              "label": "Nhiệt độ",
+              "measured_value": 36.5,
+              "unit": "°C",
+              "allowed_range": "36 - 37.3 °C (nguy kịch < 35 hoặc > 38.3)",
+              "status": "NORMAL",
+              "reason": "Trong ngưỡng cá nhân cho phép.",
+              "trend": null,
+              "projected_next": null,
+              "projected_crossing": false,
+              "exceeds_threshold": false
+            }
+          ]
+        },
+        "local_risk": {
+          "risk_score": 24,
+          "risk_level": "MODERATE",
+          "patterns": [],
+          "z_anomalies": [
+            {
+              "metric_name": "heart_rate_bpm",
+              "label": "Nhịp tim",
+              "z_score": -2.18,
+              "baseline_mean": 109.7,
+              "measured_value": 77
+            },
+            {
+              "metric_name": "spo2_percent",
+              "label": "SpO2",
+              "z_score": 1.92,
+              "baseline_mean": 89.6,
+              "measured_value": 97
+            },
+            {
+              "metric_name": "systolic_bp_mmhg",
+              "label": "Huyết áp tâm thu",
+              "z_score": -2.56,
+              "baseline_mean": 149.1,
+              "measured_value": 113
+            },
+            {
+              "metric_name": "diastolic_bp_mmhg",
+              "label": "Huyết áp tâm trương",
+              "z_score": -2.02,
+              "baseline_mean": 92.5,
+              "measured_value": 77
             }
           ],
           "insights": []

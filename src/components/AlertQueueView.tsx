@@ -163,6 +163,11 @@ export function AlertQueueView({
                     <p className="text-sm text-slate-800 leading-relaxed">
                       {ticket.caregiver_message}
                     </p>
+                    {ticket.gemini_note && (
+                      <p className="text-sm text-slate-600 leading-relaxed">
+                        <strong>Ghi chú Gemini</strong> · {ticket.gemini_note}
+                      </p>
+                    )}
                   </div>
 
                   {/* Action Controls */}

@@ -145,6 +145,7 @@ export interface AlertTicket {
   ack_at: string | null;
   resolved_at: string | null;
   resolution_note?: string;
+  gemini_note?: string;
   alerts: HealthCheckAlert[];
   caregiver_message: string;
   escalation: AlertEscalation;

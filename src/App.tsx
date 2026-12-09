@@ -106,10 +106,9 @@ export default function App() {
   }, [fetchState, fetchSimulation]);
 
   useEffect(() => {
-    if (!simRunning) return;
     const timer = window.setInterval(() => {
       fetchState(true);
-      fetchSimulation();
+      if (simRunning) fetchSimulation();
     }, 3000);
     return () => window.clearInterval(timer);
   }, [simRunning, fetchState, fetchSimulation]);

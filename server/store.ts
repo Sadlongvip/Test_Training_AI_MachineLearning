@@ -14,7 +14,8 @@ import type {
 import {
   DEFAULT_MODEL,
   createAlertTicketIfNeeded,
-  evaluateReadingWithPipeline,
+  evaluateReadingLocally,
+  evaluateReadingWithGemini,
   isGeminiAvailable,
 } from './pipeline.ts';
 import {
@@ -82,13 +83,11 @@ class ClinicalStore {
       const patient = initialState.patients.find((p) => p.patient_id === reading.patient_id);
       if (!patient) continue;
       const history = initialState.evaluations[patient.patient_id] ?? [];
-      const evaluation = await evaluateReadingWithPipeline({
+      const evaluation = evaluateReadingLocally({
         patient,
         rawReading: reading,
         history,
         seqFallback: ++this.seqCounter,
-        useGemini: false, // fast initial deterministic seed
-        historyLimit: initialState.config.history_limit,
       });
       history.push(evaluation);
       initialState.evaluations[patient.patient_id] = history;
@@ -210,14 +209,17 @@ class ClinicalStore {
     }
 
     const history = s.evaluations[patient.patient_id] ?? [];
-    const evaluation = await evaluateReadingWithPipeline({
+    const localEvaluation = evaluateReadingLocally({
       patient,
       rawReading,
       history,
       seqFallback: ++this.seqCounter,
-      useGemini: s.config.use_gemini,
-      historyLimit: s.config.history_limit,
     });
+    const isCritical = localEvaluation.rule_result.overall_severity === 'CRITICAL';
+    const geminiParams = { patient, evaluation: localEvaluation, history, historyLimit: s.config.history_limit };
+    const evaluation = s.config.use_gemini && !isCritical
+      ? await evaluateReadingWithGemini(geminiParams)
+      : localEvaluation;
 
     history.push(evaluation);
     s.evaluations[patient.patient_id] = history;
@@ -233,6 +235,18 @@ class ClinicalStore {
       s.alerts.unshift(alertTicket);
     }
     this.persist();
+
+    if (isCritical && alertTicket && s.config.use_gemini) {
+      void evaluateReadingWithGemini({ ...geminiParams, history: history.slice(0, -1) })
+        .then((result) => {
+          const note = result.health_check.caregiver_message;
+          if (!result.ai_called || note === evaluation.health_check.caregiver_message) return;
+          alertTicket.gemini_note = note;
+          this.persist();
+        })
+        .catch((err) => console.error(`Không thể bổ sung ghi chú Gemini cho ${alertTicket.alert_id}.`, err));
+    }
+
     return { evaluation, alertTicket, suppressedByCooldown };
   }
 
