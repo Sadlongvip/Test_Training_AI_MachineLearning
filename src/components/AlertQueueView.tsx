@@ -1,29 +1,51 @@
 import { useState } from 'react';
-import { AlertTriangle, Bell, Check, CheckCircle2, Clock } from 'lucide-react';
-import { ANOMALY_SCORE_DESCRIPTION } from '../types/clinical.ts';
-import type { AlertStatus, AlertTicket, Patient } from '../types/clinical.ts';
+import { AlertTriangle, Bell, Check, Clock } from 'lucide-react';
+import { ALERT_NEXT_STATUS, ANOMALY_SCORE_DESCRIPTION } from '../types/clinical.ts';
+import type { AlertOutcome, AlertStatus, AlertStatusChange, AlertTicket, Patient } from '../types/clinical.ts';
 import { formatDateTime, severityLabel, severityTextColor } from '../utils/formatters.ts';
 import { GeminiSeveritySuggestion } from './GeminiSeveritySuggestion.tsx';
 
 interface AlertQueueViewProps {
   alerts: AlertTicket[];
   patients: Patient[];
-  onAckAlert: (alertId: string, actor?: string) => Promise<void>;
-  onResolveAlert: (alertId: string, note?: string) => Promise<void>;
+  onAckAlert: (alertId: string, actor: string) => Promise<void>;
+  onChangeStatus: (alertId: string, change: AlertStatusChange) => Promise<void>;
   onSelectPatient: (patientId: string) => void;
 }
+
+const STATUS_LABELS: Record<AlertStatus, string> = {
+  NEW: 'Mới',
+  UNDER_REVIEW: 'Đang xem xét',
+  IN_PROGRESS: 'Đang xử lý',
+  RESOLVED: 'Đã xử lý',
+  CLOSED: 'Đã đóng',
+};
+
+const ACTION_LABELS = {
+  UNDER_REVIEW: 'Bắt đầu xem xét',
+  IN_PROGRESS: 'Bắt đầu xử lý',
+  RESOLVED: 'Đánh dấu đã xử lý',
+  CLOSED: 'Đóng cảnh báo',
+};
+
+const OUTCOME_LABELS: Record<AlertOutcome, string> = {
+  CONFIRMED: 'Xác nhận',
+  FALSE_ALARM: 'Báo nhầm',
+};
 
 export function AlertQueueView({
   alerts,
   patients,
   onAckAlert,
-  onResolveAlert,
+  onChangeStatus,
   onSelectPatient,
 }: AlertQueueViewProps) {
   const [statusFilter, setStatusFilter] = useState<'ALL' | AlertStatus>('ALL');
-  const [actorName, setActorName] = useState('ĐD. Lê Thị Mai');
+  const [actorName, setActorName] = useState('');
   const [resolveNoteById, setResolveNoteById] = useState<Record<string, string>>({});
+  const [outcomeById, setOutcomeById] = useState<Record<string, AlertOutcome | ''>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const patientMap = new Map(patients.map((p) => [p.patient_id, p]));
 
@@ -31,69 +53,54 @@ export function AlertQueueView({
     statusFilter === 'ALL' ? true : a.status === statusFilter
   );
 
-  const statusText = (s: AlertStatus) => {
-    if (s === 'NOTIFIED') return 'Chờ tiếp nhận';
-    if (s === 'ACK') return 'Đã tiếp nhận';
-    return 'Đã xử lý';
-  };
-
-  const handleAck = async (id: string) => {
+  const runAlertAction = async (id: string, action: () => Promise<void>) => {
     setBusyId(id);
+    setActionError(null);
     try {
-      await onAckAlert(id, actorName);
+      await action();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Không thể cập nhật cảnh báo.');
     } finally {
       setBusyId(null);
     }
   };
 
-  const handleResolve = async (id: string) => {
-    setBusyId(id);
-    try {
-      await onResolveAlert(id, resolveNoteById[id] || 'Đã kiểm tra lâm sàng và xử trí ổn định.');
-    } finally {
-      setBusyId(null);
+  const advanceAlert = (id: string, status: AlertStatusChange['status']) => {
+    if (status === 'CLOSED') {
+      const outcome = outcomeById[id];
+      if (!outcome || !actorName.trim()) return;
+      return runAlertAction(id, () => onChangeStatus(id, { status, outcome, actor: actorName }));
     }
+    const change = status === 'RESOLVED' ? { status, note: resolveNoteById[id] } : { status };
+    return runAlertAction(id, () => onChangeStatus(id, change));
   };
 
   return (
     <div className="space-y-5">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md overflow-x-auto">
-          {(
-            [
-              { id: 'ALL', label: `Tất cả (${alerts.length})` },
-              {
-                id: 'NOTIFIED',
-                label: `Chờ tiếp nhận (${alerts.filter((a) => a.status === 'NOTIFIED').length})`,
-              },
-              {
-                id: 'ACK',
-                label: `Đang theo dõi (${alerts.filter((a) => a.status === 'ACK').length})`,
-              },
-              {
-                id: 'RESOLVED',
-                label: `Đã xử lý (${alerts.filter((a) => a.status === 'RESOLVED').length})`,
-              },
-            ] as const
-          ).map((tab) => (
+        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md overflow-x-auto min-w-0">
+          {(['ALL', ...Object.keys(STATUS_LABELS)] as Array<'ALL' | AlertStatus>).map((status) => (
             <button
-              key={tab.id}
+              key={status}
               type="button"
-              onClick={() => setStatusFilter(tab.id)}
+              onClick={() => setStatusFilter(status)}
+              aria-pressed={statusFilter === status}
               className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
-                statusFilter === tab.id
+                statusFilter === status
                   ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              {tab.label}
+              {status === 'ALL' ? `Tất cả (${alerts.length})` :
+                `${STATUS_LABELS[status]} (${alerts.filter((alert) => alert.status === status).length})`}
             </button>
           ))}
         </div>
 
         <div className="flex items-center gap-2 text-xs">
-          <label className="text-slate-600 whitespace-nowrap">Người trực xác nhận:</label>
+          <label htmlFor="alert-actor" className="text-slate-600">Tên người thao tác (tự khai)</label>
           <input
+            id="alert-actor"
             type="text"
             value={actorName}
             onChange={(e) => setActorName(e.target.value)}
@@ -101,6 +108,8 @@ export function AlertQueueView({
           />
         </div>
       </div>
+
+      {actionError && <p role="alert" className="text-sm text-red-700">{actionError}</p>}
 
       {filtered.length === 0 ? (
         <div className="border border-slate-200 rounded-lg bg-white p-10 text-center">
@@ -116,14 +125,15 @@ export function AlertQueueView({
         <div className="space-y-3">
           {filtered.map((ticket) => {
             const patient = patientMap.get(ticket.patient_id);
-            const isBusy = busyId === ticket.alert_id;
+            const nextStatus = ALERT_NEXT_STATUS[ticket.status];
+            const isActive = ticket.status !== 'RESOLVED' && ticket.status !== 'CLOSED';
             return (
               <div
                 key={ticket.alert_id}
                 className={`border rounded-lg bg-white p-5 space-y-3 ${
-                  ticket.status !== 'RESOLVED' && ticket.severity === 'CRITICAL'
+                  isActive && ticket.severity === 'CRITICAL'
                     ? 'border-red-200'
-                    : ticket.status !== 'RESOLVED' && ticket.severity === 'WARNING'
+                    : isActive && ticket.severity === 'WARNING'
                       ? 'border-amber-200'
                       : 'border-slate-200'
                 }`}
@@ -145,7 +155,7 @@ export function AlertQueueView({
                       </span>
                       <span aria-hidden="true">·</span>
                       <span className="font-medium text-slate-700">
-                        Trạng thái: {statusText(ticket.status)}
+                        Trạng thái: {STATUS_LABELS[ticket.status]}
                       </span>
                       <span aria-hidden="true">·</span>
                       <span className="font-mono-tabular">{formatDateTime(ticket.created_at)}</span>
@@ -175,44 +185,52 @@ export function AlertQueueView({
                     )}
                   </div>
 
-                  {/* Action Controls */}
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
-                    {ticket.status === 'NOTIFIED' && (
+                  <div className="flex flex-col items-stretch gap-2 lg:w-56 shrink-0">
+                    {ticket.status !== 'CLOSED' && !ticket.ack_at && (
                       <button
                         type="button"
-                        disabled={isBusy}
-                        onClick={() => handleAck(ticket.alert_id)}
-                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium text-amber-900 border border-amber-300 bg-amber-50 hover:bg-amber-100 rounded-md transition-colors whitespace-nowrap shrink-0"
+                        disabled={busyId !== null || !actorName.trim()}
+                        onClick={() => runAlertAction(ticket.alert_id, () => onAckAlert(ticket.alert_id, actorName))}
+                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium text-amber-900 border border-amber-300 bg-amber-50 hover:bg-amber-100 disabled:opacity-50 rounded-md transition-colors"
                       >
                         <Check className="w-3.5 h-3.5" />
                         Tiếp nhận (ACK)
                       </button>
                     )}
-
-                    {ticket.status !== 'RESOLVED' && (
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="text"
-                          value={resolveNoteById[ticket.alert_id] ?? ''}
-                          onChange={(e) =>
-                            setResolveNoteById((prev) => ({
-                              ...prev,
-                              [ticket.alert_id]: e.target.value,
-                            }))
-                          }
-                          placeholder="Ghi chú xử trí..."
-                          className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-md w-44 focus:outline-none focus:border-teal-600"
-                        />
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => handleResolve(ticket.alert_id)}
-                          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 rounded-md transition-colors whitespace-nowrap shrink-0"
+                    {nextStatus === 'RESOLVED' && (
+                      <input
+                        type="text"
+                        aria-label="Ghi chú xử lý"
+                        value={resolveNoteById[ticket.alert_id] ?? ''}
+                        onChange={(e) => setResolveNoteById((prev) => ({ ...prev, [ticket.alert_id]: e.target.value }))}
+                        placeholder="Ghi chú xử lý (tùy chọn)"
+                        className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-md focus:outline-none focus:border-teal-600"
+                      />
+                    )}
+                    {nextStatus === 'CLOSED' && (
+                      <label className="space-y-1 text-xs text-slate-700">
+                        <span>Kết quả xem xét (bắt buộc)</span>
+                        <select
+                          required
+                          value={outcomeById[ticket.alert_id] ?? ''}
+                          onChange={(e) => setOutcomeById((prev) => ({ ...prev, [ticket.alert_id]: e.target.value as AlertOutcome | '' }))}
+                          className="w-full px-2.5 py-1.5 border border-slate-200 rounded-md bg-white"
                         >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          Đóng cảnh báo
-                        </button>
-                      </div>
+                          <option value="">Chọn kết quả</option>
+                          <option value="CONFIRMED">{OUTCOME_LABELS.CONFIRMED}</option>
+                          <option value="FALSE_ALARM">{OUTCOME_LABELS.FALSE_ALARM}</option>
+                        </select>
+                      </label>
+                    )}
+                    {nextStatus && (
+                      <button
+                        type="button"
+                        disabled={busyId !== null || (nextStatus === 'CLOSED' && (!actorName.trim() || !outcomeById[ticket.alert_id]))}
+                        onClick={() => advanceAlert(ticket.alert_id, nextStatus)}
+                        className="px-3.5 py-2 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 disabled:opacity-50 rounded-md transition-colors"
+                      >
+                        {ACTION_LABELS[nextStatus]}
+                      </button>
                     )}
                   </div>
                 </div>
@@ -237,7 +255,7 @@ export function AlertQueueView({
                   </div>
                 </div>
 
-                {(ticket.ack_at || ticket.resolved_at) && (
+                {(ticket.ack_at || ticket.resolved_at || ticket.closed_at) && (
                   <div className="text-[11px] text-slate-500 font-mono-tabular flex flex-wrap gap-x-4 gap-y-1">
                     {ticket.ack_at && (
                       <span>
@@ -246,8 +264,13 @@ export function AlertQueueView({
                     )}
                     {ticket.resolved_at && (
                       <span>
-                        Đóng lúc {formatDateTime(ticket.resolved_at)}
+                        Xử lý xong lúc {formatDateTime(ticket.resolved_at)}
                         {ticket.resolution_note ? ` — "${ticket.resolution_note}"` : ''}
+                      </span>
+                    )}
+                    {ticket.closed_at && ticket.outcome && (
+                      <span>
+                        {OUTCOME_LABELS[ticket.outcome]} · Đóng bởi {ticket.closed_by} lúc {formatDateTime(ticket.closed_at)}
                       </span>
                     )}
                   </div>

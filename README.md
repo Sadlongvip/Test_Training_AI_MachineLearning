@@ -13,6 +13,14 @@ VitalCare là bản mẫu web theo dõi chỉ số sinh tồn theo từng bệnh
 
 Dashboard React cập nhật qua `GET /api/state`. Máy chủ lưu hồ sơ, lượt đo, cảnh báo, lịch sử khám và đơn thuốc vào `data/clinical-state.json`. Khi khởi tạo dữ liệu mới, máy chủ dùng các hồ sơ và lượt đo mẫu trong `server/seedData.ts`.
 
+### Vòng đời cảnh báo
+
+Theo UC15–17, cảnh báo đi qua **Mới → Đang xem xét → Đang xử lý → Đã xử lý → Đã đóng**. Điều dưỡng có thể ghi nhận đã tiếp nhận (ACK) ở bất kỳ bước nào trước khi đóng. ACK chỉ lưu tên người tiếp nhận và thời điểm. Để đóng, người thao tác phải nhập tên và chọn **Xác nhận** hoặc **Báo nhầm**. Hệ thống lưu kết quả cùng tên và thời điểm đóng.
+
+### Giới hạn truy cập của bản PoC
+
+Bản PoC chưa có đăng nhập hoặc kiểm tra vai trò trên các API. Người truy cập được API có thể cập nhật cảnh báo, hồ sơ và đơn thuốc. Tên người thao tác là thông tin tự khai. Chỉ dùng bản này trong môi trường thử nghiệm và không đưa nguyên trạng vào hệ thống chính.
+
 ## Agent AI Gemini làm gì?
 
 Máy chủ gọi Agent Gemini trên đám mây qua Google Gen AI SDK với model `gemini-4-hydrogen`. Payload chỉ chứa các giá trị số mô phỏng của lượt hiện tại, gồm nhịp tim, SpO₂, huyết áp và nhiệt độ. Hồ sơ bệnh nhân, tuổi, giới, bệnh sử, mã định danh và lịch sử đo được xử lý tại chỗ. [Tài liệu model của Google](https://aistudio.google.com/docs/models/gemini-4-hydrogen)

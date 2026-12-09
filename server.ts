@@ -2,14 +2,23 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 import express from 'express';
+import type { Response } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
 import { DEFAULT_MODEL, isGeminiAvailable } from './server/pipeline.ts';
 import { vitalSimulator } from './server/simulator.ts';
-import { clinicalStore } from './server/store.ts';
+import { AlertWorkflowError, clinicalStore } from './server/store.ts';
 
 const PORT = Number(process.env.PORT || 3000);
+
+function sendAlertError(res: Response, err: unknown) {
+  if (err instanceof AlertWorkflowError) {
+    res.status(err.statusCode).json({ error: err.message });
+    return;
+  }
+  res.status(500).json({ error: 'Không thể cập nhật cảnh báo.' });
+}
 
 async function startServer() {
   await clinicalStore.init();
@@ -142,16 +151,25 @@ async function startServer() {
       const alert = await clinicalStore.ackAlert(req.params.id, req.body?.actor);
       res.json({ alert });
     } catch (err) {
-      res.status(404).json({ error: err instanceof Error ? err.message : 'Không tìm thấy cảnh báo.' });
+      sendAlertError(res, err);
+    }
+  });
+
+  app.patch('/api/alerts/:id/status', async (req, res) => {
+    try {
+      const alert = await clinicalStore.setAlertStatus(req.params.id, req.body ?? {});
+      res.json({ alert });
+    } catch (err) {
+      sendAlertError(res, err);
     }
   });
 
   app.post('/api/alerts/:id/resolve', async (req, res) => {
     try {
-      const alert = await clinicalStore.resolveAlert(req.params.id, req.body?.note);
+      const alert = await clinicalStore.setAlertStatus(req.params.id, { status: 'RESOLVED', note: req.body?.note });
       res.json({ alert });
     } catch (err) {
-      res.status(404).json({ error: err instanceof Error ? err.message : 'Không tìm thấy cảnh báo.' });
+      sendAlertError(res, err);
     }
   });
 

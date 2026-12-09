@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { ALERT_NEXT_STATUS } from '../src/types/clinical.ts';
 import type {
+  AlertStatus,
   AlertTicket,
   ClinicalState,
   Evaluation,
@@ -34,6 +36,39 @@ import {
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const STATE_FILE = path.resolve(DATA_DIR, 'clinical-state.json');
+
+export class AlertWorkflowError extends Error {
+  readonly statusCode: 400 | 404 | 409;
+
+  constructor(statusCode: 400 | 404 | 409, message: string) {
+    super(message);
+    this.statusCode = statusCode;
+  }
+}
+
+function requireAlertActor(actor: unknown): string {
+  if (typeof actor !== 'string' || !actor.trim()) {
+    throw new AlertWorkflowError(400, 'Nhập tên người thao tác.');
+  }
+  return actor.trim();
+}
+
+function migrateLegacyAlert(alert: AlertTicket): AlertTicket {
+  const status = (alert as { status: AlertStatus | 'NOTIFIED' | 'ACK' }).status;
+  if (alert.closed_at !== undefined) return alert;
+
+  // The old resolve workflow could fabricate an ACK under this placeholder.
+  const hasNamedAck = Boolean(alert.ack_at && alert.ack_by && alert.ack_by !== 'Điều dưỡng trực');
+  return {
+    ...alert,
+    status: status === 'NOTIFIED' || status === 'ACK' ? 'NEW' : status,
+    ack_by: hasNamedAck ? alert.ack_by : null,
+    ack_at: hasNamedAck ? alert.ack_at : null,
+    outcome: null,
+    closed_at: null,
+    closed_by: null,
+  };
+}
 
 function createDefaultConfig(): ClinicalState['config'] {
   return {
@@ -105,6 +140,7 @@ class ClinicalStore {
         const parsed = JSON.parse(raw) as ClinicalState;
         if (parsed && Array.isArray(parsed.patients) && parsed.patients.length > 0) {
           migrateLegacyAnomalyData(parsed);
+          parsed.alerts = parsed.alerts.map(migrateLegacyAlert);
           parsed.config = createDefaultConfig();
           this.state = parsed;
           return this.state;
@@ -150,16 +186,6 @@ class ClinicalStore {
       if (alertTicket) {
         initialState.alerts.unshift(alertTicket);
       }
-    }
-
-    // Mark the oldest alert on P001 as ACK to showcase workflow states
-    const olderAlert = initialState.alerts.find(
-      (a) => a.patient_id === 'P001' && a.severity === 'WARNING'
-    );
-    if (olderAlert) {
-      olderAlert.status = 'ACK';
-      olderAlert.ack_by = 'ĐD. Lê Thị Mai';
-      olderAlert.ack_at = '2026-12-06T09:20:00+07:00';
     }
 
     this.state = initialState;
@@ -321,30 +347,59 @@ class ClinicalStore {
     return { replayed: count };
   }
 
-  async ackAlert(alertId: string, actor?: string): Promise<AlertTicket> {
+  async ackAlert(alertId: string, actor: unknown): Promise<AlertTicket> {
     const s = await this.init();
     const alert = s.alerts.find((a) => a.alert_id === alertId);
-    if (!alert) throw new Error(`Không tìm thấy cảnh báo ${alertId}.`);
-    alert.status = 'ACK';
-    alert.ack_by = actor?.trim() || 'Điều dưỡng trực';
+    if (!alert) throw new AlertWorkflowError(404, `Không tìm thấy cảnh báo ${alertId}.`);
+    const actorName = requireAlertActor(actor);
+    if (alert.status === 'CLOSED') throw new AlertWorkflowError(409, 'Cảnh báo đã đóng.');
+    if (alert.ack_at) {
+      if (alert.ack_by === actorName) return alert;
+      throw new AlertWorkflowError(409, 'Cảnh báo đã được tiếp nhận.');
+    }
+    alert.ack_by = actorName;
     alert.ack_at = new Date().toISOString();
     this.persist();
     return alert;
   }
 
-  async resolveAlert(alertId: string, note?: string): Promise<AlertTicket> {
+  async setAlertStatus(
+    alertId: string,
+    input: { status?: unknown; note?: unknown; outcome?: unknown; actor?: unknown }
+  ): Promise<AlertTicket> {
     const s = await this.init();
     const alert = s.alerts.find((a) => a.alert_id === alertId);
-    if (!alert) throw new Error(`Không tìm thấy cảnh báo ${alertId}.`);
-    alert.status = 'RESOLVED';
-    if (!alert.ack_at) {
-      alert.ack_by = 'Điều dưỡng trực';
-      alert.ack_at = new Date().toISOString();
+    if (!alert) throw new AlertWorkflowError(404, `Không tìm thấy cảnh báo ${alertId}.`);
+    const { status, note, outcome, actor } = input;
+    if (status !== 'UNDER_REVIEW' && status !== 'IN_PROGRESS' && status !== 'RESOLVED' && status !== 'CLOSED') {
+      throw new AlertWorkflowError(400, 'Trạng thái cảnh báo không hợp lệ.');
     }
-    alert.resolved_at = new Date().toISOString();
-    if (note?.trim()) {
-      alert.resolution_note = note.trim();
+    if (status !== alert.status && status !== ALERT_NEXT_STATUS[alert.status]) {
+      throw new AlertWorkflowError(409, 'Cần thực hiện bước tiếp theo trong vòng đời cảnh báo.');
     }
+
+    if (status === 'CLOSED') {
+      if (outcome !== 'CONFIRMED' && outcome !== 'FALSE_ALARM') {
+        throw new AlertWorkflowError(400, 'Chọn Xác nhận hoặc Báo nhầm để đóng cảnh báo.');
+      }
+      const actorName = requireAlertActor(actor);
+      if (alert.status === 'CLOSED') {
+        if (alert.outcome === outcome && alert.closed_by === actorName) return alert;
+        throw new AlertWorkflowError(409, 'Cảnh báo đã đóng.');
+      }
+      alert.outcome = outcome;
+      alert.closed_by = actorName;
+      alert.closed_at = new Date().toISOString();
+    } else if (status === alert.status) {
+      return alert;
+    } else if (status === 'RESOLVED') {
+      if (note !== undefined && typeof note !== 'string') {
+        throw new AlertWorkflowError(400, 'Ghi chú xử lý phải là văn bản.');
+      }
+      alert.resolved_at = new Date().toISOString();
+      alert.resolution_note = note?.trim() || undefined;
+    }
+    alert.status = status;
     this.persist();
     return alert;
   }

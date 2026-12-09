@@ -5,7 +5,20 @@ export const ANOMALY_SCORE_DESCRIPTION =
 export const MONITORING_CONFIG_NOTICE =
   'Ngưỡng sinh tồn, điểm bất thường và thời gian cảnh báo là giá trị minh họa, chưa duyệt.';
 export type EngineType = 'rules_only' | 'local_ai' | 'local_ai_fallback' | 'gemini+guardrails';
-export type AlertStatus = 'NOTIFIED' | 'ACK' | 'RESOLVED';
+export type AlertStatus = 'NEW' | 'UNDER_REVIEW' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED';
+export type AlertOutcome = 'CONFIRMED' | 'FALSE_ALARM';
+export const ALERT_NEXT_STATUS = {
+  NEW: 'UNDER_REVIEW',
+  UNDER_REVIEW: 'IN_PROGRESS',
+  IN_PROGRESS: 'RESOLVED',
+  RESOLVED: 'CLOSED',
+  CLOSED: null,
+} as const satisfies Record<AlertStatus, AlertStatus | null>;
+
+export type AlertStatusChange =
+  | { status: 'UNDER_REVIEW' | 'IN_PROGRESS' }
+  | { status: 'RESOLVED'; note?: string }
+  | { status: 'CLOSED'; outcome: AlertOutcome; actor: string };
 export type VisitType = 'OUTPATIENT' | 'INPATIENT_ROUND' | 'EMERGENCY' | 'TELECONSULT';
 export type PrescriptionStatus = 'ACTIVE' | 'COMPLETED' | 'DISCONTINUED' | 'PENDING_REVIEW';
 
@@ -151,6 +164,9 @@ export interface AlertTicket {
   ack_at: string | null;
   resolved_at: string | null;
   resolution_note?: string;
+  outcome: AlertOutcome | null;
+  closed_at: string | null;
+  closed_by: string | null;
   gemini_note?: string;
   gemini_suggested_severity?: SeverityLevel;
   alerts: HealthCheckAlert[];

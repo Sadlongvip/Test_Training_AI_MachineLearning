@@ -225,12 +225,15 @@ Mỗi phần tử trong mảng `findings`:
 | `reading_id` | `string` | Mã lượt đo gây ra cảnh báo. |
 | `severity` | `string` | `"WARNING"` hoặc `"CRITICAL"`. |
 | `anomaly_score` | `number` | Điểm bất thường `0–100`. |
-| `status` | `string` | Trạng thái vòng đời: `"NOTIFIED"` → `"ACK"` → `"RESOLVED"`. |
+| `status` | `string` | `NEW` → `UNDER_REVIEW` → `IN_PROGRESS` → `RESOLVED` → `CLOSED`. |
 | `created_at` | `string` | Thời điểm tạo (ISO 8601). |
-| `ack_by` | `string \| null` | Người xác nhận đã tiếp nhận cảnh báo. |
+| `ack_by` | `string \| null` | Tên tự khai khi tiếp nhận cảnh báo. ACK giữ nguyên trạng thái vòng đời. |
 | `ack_at` | `string \| null` | Thời điểm xác nhận (ISO 8601). |
-| `resolved_at` | `string \| null` | Thời điểm đóng cảnh báo (ISO 8601). |
+| `resolved_at` | `string \| null` | Thời điểm đánh dấu đã xử lý (ISO 8601). |
 | `resolution_note` | `string` (tùy chọn) | Ghi chú xử lý khi resolve. |
+| `outcome` | `string \| null` | `CONFIRMED` (Xác nhận) hoặc `FALSE_ALARM` (Báo nhầm), bắt buộc khi đóng. |
+| `closed_at` | `string \| null` | Thời điểm đóng cảnh báo (ISO 8601). |
+| `closed_by` | `string \| null` | Tên tự khai của người đóng cảnh báo. |
 | `alerts` | `array` | Danh sách chỉ số bất thường (giống `health_check.alerts`). |
 | `caregiver_message` | `string` | Nội dung thông báo. |
 | `gemini_note` | `string` (tùy chọn) | Số đo được chọn sau khi kiểm tra với Lớp 1. |
@@ -249,8 +252,9 @@ Khi chạy `node cli.mjs --serve`, server mặc định chạy tại `http://127
 | `GET /api/state` | — | `{ patients, evaluations, alerts, config }` | Lấy toàn bộ danh sách bệnh nhân, lịch sử đánh giá (`evaluations[patient_id]`), danh sách `alerts`, và cấu hình để render Dashboard. |
 | `POST /api/readings` | Input Reading JSON (xem mục 2) | `201`: `{ evaluation, alertTicket, suppressedByCooldown }` | Gửi lượt đo mới (từ form mô phỏng hoặc ESP32 gateway) và nhận kết quả phân tích realtime. |
 | `POST /api/replay` | `{ source?: "json" \| "csv" }` | `200`: `{ replayed: number }` | Chạy lại bộ dữ liệu mẫu (`readings.json` hoặc `readings.csv`). |
-| `POST /api/alerts/:id/ack` | `{ actor?: string }` | `200`: `{ alert: alertTicket }` | Điều dưỡng xác nhận đã xem cảnh báo (`NOTIFIED` → `ACK`). |
-| `POST /api/alerts/:id/resolve` | `{ note?: string }` | `200`: `{ alert: alertTicket }` | Đánh dấu đã xử lý xong cảnh báo (`RESOLVED`). |
+| `POST /api/alerts/:id/ack` | `{ actor: string }` | `200`: `{ alert: alertTicket }` | Ghi tên và thời điểm tiếp nhận, giữ nguyên `status`. |
+| `PATCH /api/alerts/:id/status` | `{ status: string, note?: string, outcome?: string, actor?: string }` | `200`: `{ alert: alertTicket }` | Chuyển sang bước tiếp theo. Khi chuyển sang `CLOSED`, bắt buộc có `actor` và `outcome` hợp lệ. |
+| `POST /api/alerts/:id/resolve` | `{ note?: string }` | `200`: `{ alert: alertTicket }` | Chuyển `IN_PROGRESS` thành `RESOLVED`. |
 
 ---
 

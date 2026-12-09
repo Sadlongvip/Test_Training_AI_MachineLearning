@@ -590,7 +590,7 @@ export function createAlertTicketIfNeeded(params: {
   const nowMs = new Date(evaluation.timestamp).getTime() || Date.now();
   const recentUnresolved = existingAlerts.find((a) => {
     if (a.patient_id !== patient.patient_id) return false;
-    if (a.status === 'RESOLVED') return false;
+    if (a.status === 'RESOLVED' || a.status === 'CLOSED') return false;
     const ageMin = (nowMs - new Date(a.created_at).getTime()) / 60000;
     // Allow bypassing cooldown if severity escalates to CRITICAL from WARNING
     if (sev === 'CRITICAL' && a.severity === 'WARNING') return false;
@@ -611,11 +611,14 @@ export function createAlertTicketIfNeeded(params: {
     reading_id: evaluation.reading_id,
     severity: sev,
     anomaly_score: evaluation.local_anomaly.anomaly_score,
-    status: 'NOTIFIED',
+    status: 'NEW',
     created_at: evaluation.timestamp,
     ack_by: null,
     ack_at: null,
     resolved_at: null,
+    outcome: null,
+    closed_at: null,
+    closed_by: null,
     alerts: evaluation.health_check.alerts,
     caregiver_message: evaluation.health_check.caregiver_message,
     gemini_note: evaluation.gemini_note,

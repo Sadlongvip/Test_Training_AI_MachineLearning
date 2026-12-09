@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { ANOMALY_SCORE_DESCRIPTION, MONITORING_CONFIG_NOTICE } from './types/clinical.ts';
 import type {
+  AlertStatusChange,
   ClinicalState,
   ExaminationRecord,
   InputReading,
@@ -182,7 +183,7 @@ export default function App() {
   );
 
   const openAlertsCount = useMemo(
-    () => (state?.alerts ?? []).filter((a) => a.status !== 'RESOLVED').length,
+    () => (state?.alerts ?? []).filter((a) => a.status !== 'CLOSED').length,
     [state]
   );
 
@@ -332,22 +333,17 @@ export default function App() {
     await fetchState(true);
   };
 
-  const handleAckAlert = async (alertId: string, actor?: string) => {
-    const res = await fetch(`/api/alerts/${encodeURIComponent(alertId)}/ack`, {
-      method: 'POST',
+  const updateAlert = async (alertId: string, route: 'ack' | 'status', input: { actor: string } | AlertStatusChange) => {
+    const res = await fetch(`/api/alerts/${encodeURIComponent(alertId)}/${route}`, {
+      method: route === 'ack' ? 'POST' : 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ actor }),
+      body: JSON.stringify(input),
     });
-    if (res.ok) await fetchState(true);
-  };
-
-  const handleResolveAlert = async (alertId: string, note?: string) => {
-    const res = await fetch(`/api/alerts/${encodeURIComponent(alertId)}/resolve`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ note }),
-    });
-    if (res.ok) await fetchState(true);
+    if (!res.ok) {
+      const data = await res.json();
+      throw new Error(data.error || 'Không thể cập nhật cảnh báo.');
+    }
+    await fetchState(true);
   };
 
   const handleSubmitReading = async (reading: InputReading) => {
@@ -720,8 +716,8 @@ export default function App() {
             <AlertQueueView
               alerts={state.alerts}
               patients={state.patients}
-              onAckAlert={handleAckAlert}
-              onResolveAlert={handleResolveAlert}
+              onAckAlert={(id, actor) => updateAlert(id, 'ack', { actor })}
+              onChangeStatus={(id, change) => updateAlert(id, 'status', change)}
               onSelectPatient={(id) => {
                 setSelectedPatientId(id);
                 setMainView('patients');
