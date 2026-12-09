@@ -56,8 +56,9 @@ async function startServer() {
       if (!body.full_name || typeof body.full_name !== 'string' || !body.full_name.trim()) {
         return res.status(400).json({ error: 'Vui lòng nhập họ và tên bệnh nhân.' });
       }
-      if (!body.nguong_ca_nhan || typeof body.nguong_ca_nhan !== 'object') {
-        return res.status(400).json({ error: 'Thiếu cấu hình ngưỡng sinh tồn cá nhân (nguong_ca_nhan).' });
+      if (body.nguong_ca_nhan !== undefined &&
+          (!body.nguong_ca_nhan || typeof body.nguong_ca_nhan !== 'object' || Array.isArray(body.nguong_ca_nhan))) {
+        return res.status(400).json({ error: 'Cấu hình ngưỡng sinh tồn cá nhân (nguong_ca_nhan) không hợp lệ.' });
       }
       const patient = await clinicalStore.createPatient(body);
       res.status(201).json({ patient });

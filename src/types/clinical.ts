@@ -2,6 +2,8 @@ export type SeverityLevel = 'NORMAL' | 'WARNING' | 'CRITICAL' | 'UNKNOWN_THRESHO
 export type AttentionLevel = 'LOW' | 'MODERATE' | 'HIGH' | 'VERY_HIGH';
 export const ANOMALY_SCORE_DESCRIPTION =
   'Điểm 0–100 tóm tắt mức bất thường của số đo, không phải xác suất nguy hiểm.';
+export const MONITORING_CONFIG_NOTICE =
+  'Ngưỡng sinh tồn, điểm bất thường và thời gian cảnh báo là giá trị minh họa, chưa duyệt.';
 export type EngineType = 'rules_only' | 'local_ai' | 'local_ai_fallback' | 'gemini+guardrails';
 export type AlertStatus = 'NOTIFIED' | 'ACK' | 'RESOLVED';
 export type VisitType = 'OUTPATIENT' | 'INPATIENT_ROUND' | 'EMERGENCY' | 'TELECONSULT';
@@ -211,6 +213,9 @@ export interface PrescriptionRecord {
   medications: PrescriptionMedication[];
   revision_history: PrescriptionRevision[];
 }
+
+export type NewPatientInput = Omit<Patient, 'patient_id' | 'nguong_ca_nhan'> &
+  Partial<Pick<Patient, 'patient_id' | 'nguong_ca_nhan'>>;
 
 export interface SystemConfig {
   model: string;

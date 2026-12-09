@@ -22,6 +22,13 @@ import {
 import { GeminiSeveritySuggestion } from './GeminiSeveritySuggestion.tsx';
 import { VitalTrendChart } from './VitalTrendChart.tsx';
 
+const ATTENTION_STYLES = {
+  LOW: { text: 'text-teal-700', bar: 'bg-teal-600' },
+  MODERATE: { text: 'text-amber-700', bar: 'bg-amber-400' },
+  HIGH: { text: 'text-amber-700', bar: 'bg-amber-500' },
+  VERY_HIGH: { text: 'text-red-700', bar: 'bg-red-600' },
+};
+
 interface VitalsOverviewTabProps {
   patient: Patient;
   evaluations: Evaluation[];
@@ -65,6 +72,7 @@ export function VitalsOverviewTab({
 
   const findings = latest.rule_result.findings;
   const anomaly = latest.local_anomaly;
+  const attentionStyle = ATTENTION_STYLES[anomaly.attention_level];
   const hc = latest.health_check;
 
   return (
@@ -162,7 +170,7 @@ export function VitalsOverviewTab({
           <div className="lg:w-64 shrink-0 border border-slate-200/80 bg-white rounded-md p-3.5">
             <div className="flex items-baseline justify-between">
               <span className="text-xs font-medium text-slate-500">Điểm bất thường (Lớp 2)</span>
-              <span className={`text-xs font-semibold ${anomaly.anomaly_score >= 75 ? 'text-red-700' : anomaly.anomaly_score >= 50 ? 'text-amber-700' : 'text-teal-700'}`}>
+              <span className={`text-xs font-semibold ${attentionStyle.text}`}>
                 Mức cần chú ý: {attentionLevelLabel(anomaly.attention_level)}
               </span>
             </div>
@@ -174,15 +182,7 @@ export function VitalsOverviewTab({
             </div>
             <div className="mt-2 h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
               <div
-                className={`h-full transition-all duration-300 ${
-                  anomaly.anomaly_score >= 75
-                    ? 'bg-red-600'
-                    : anomaly.anomaly_score >= 50
-                      ? 'bg-amber-500'
-                      : anomaly.anomaly_score >= 20
-                        ? 'bg-amber-400'
-                        : 'bg-teal-600'
-                }`}
+                className={`h-full transition-all duration-300 ${attentionStyle.bar}`}
                 style={{ width: `${anomaly.anomaly_score}%` }}
               />
             </div>

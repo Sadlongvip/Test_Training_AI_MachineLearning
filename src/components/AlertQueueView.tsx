@@ -231,7 +231,7 @@ export function AlertQueueView({
                   <div className="flex items-center gap-1.5 text-slate-500">
                     <Clock className="w-3.5 h-3.5 shrink-0" />
                     <span>
-                      Leo thang cấp {ticket.escalation.tier}: {ticket.escalation.target} (sau{' '}
+                      Leo thang minh họa cấp {ticket.escalation.tier}: {ticket.escalation.target} (sau{' '}
                       {ticket.escalation.escalate_after_minutes}p → {ticket.escalation.next_tier_target})
                     </span>
                   </div>

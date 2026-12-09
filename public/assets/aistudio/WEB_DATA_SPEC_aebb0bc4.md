@@ -23,6 +23,8 @@ Mỗi bệnh nhân là một object trong mảng JSON (được chuẩn hóa qua
 
 ### Cấu trúc từng chỉ số trong `nguong_ca_nhan`
 
+Các ngưỡng mẫu dưới đây là **giá trị minh họa, chưa duyệt**. Máy chủ lấy ngưỡng mặc định, tham số chấm điểm bất thường và thời gian cảnh báo từ `config/monitoring.json`. Lớp 1 đánh giá theo ngưỡng đã lưu trong hồ sơ từng bệnh nhân.
+
 Key là tên chỉ số (VD: `heart_rate_bpm`, `spo2_percent`, `systolic_bp_mmhg`, `diastolic_bp_mmhg`, `temperature_c`, `respiratory_rate_rpm`).
 
 | Trường | Kiểu | Mô tả |

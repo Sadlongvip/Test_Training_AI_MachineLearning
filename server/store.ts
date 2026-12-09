@@ -7,6 +7,7 @@ import type {
   ExaminationRecord,
   InputReading,
   LocalAnomaly,
+  NewPatientInput,
   Patient,
   PrescriptionMedication,
   PrescriptionRecord,
@@ -21,6 +22,7 @@ import {
   evaluateReadingWithGemini,
   isGeminiAvailable,
 } from './pipeline.ts';
+import { MONITORING_CONFIG } from './monitoringConfig.ts';
 import {
   REPLAY_CSV_BATCH,
   REPLAY_JSON_BATCH,
@@ -97,6 +99,7 @@ class ClinicalStore {
             ...parsed.config,
             model: DEFAULT_MODEL,
             gemini_available: isGeminiAvailable(),
+            cooldown_minutes: MONITORING_CONFIG.alerts.cooldown_minutes,
           };
           this.state = parsed;
           return this.state;
@@ -117,7 +120,7 @@ class ClinicalStore {
         model: DEFAULT_MODEL,
         gemini_available: isGeminiAvailable(),
         use_gemini: true,
-        cooldown_minutes: 5,
+        cooldown_minutes: MONITORING_CONFIG.alerts.cooldown_minutes,
         history_limit: 5,
       },
     };
@@ -189,7 +192,7 @@ class ClinicalStore {
     return s.config;
   }
 
-  async createPatient(input: Omit<Patient, 'patient_id'> & { patient_id?: string }): Promise<Patient> {
+  async createPatient(input: NewPatientInput): Promise<Patient> {
     const s = await this.init();
     let id = (input.patient_id ?? '').trim().toUpperCase();
     if (!id) {
@@ -209,7 +212,7 @@ class ClinicalStore {
       allergies: Array.isArray(input.allergies) ? input.allergies : [],
       insurance_code: input.insurance_code ? String(input.insurance_code).trim() : undefined,
       caregiver: input.caregiver ?? null,
-      nguong_ca_nhan: input.nguong_ca_nhan,
+      nguong_ca_nhan: structuredClone(input.nguong_ca_nhan ?? MONITORING_CONFIG.default_patient_thresholds),
     };
     s.patients.push(newPatient);
     s.evaluations[id] = [];

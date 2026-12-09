@@ -16,11 +16,12 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { ANOMALY_SCORE_DESCRIPTION } from './types/clinical.ts';
+import { ANOMALY_SCORE_DESCRIPTION, MONITORING_CONFIG_NOTICE } from './types/clinical.ts';
 import type {
   ClinicalState,
   ExaminationRecord,
   InputReading,
+  NewPatientInput,
   Patient,
   PrescriptionMedication,
   PrescriptionStatus,
@@ -221,9 +222,7 @@ export default function App() {
     }
   };
 
-  const handleCreatePatient = async (
-    input: Omit<Patient, 'patient_id'> & { patient_id?: string }
-  ) => {
+  const handleCreatePatient = async (input: NewPatientInput) => {
     const res = await fetch('/api/patients', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -689,6 +688,9 @@ export default function App() {
 
         {/* Viewport Body */}
         <main className="flex-1 p-4 sm:p-6 max-w-[1360px] w-full mx-auto space-y-6">
+          <p className="rounded-md border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-950">
+            {MONITORING_CONFIG_NOTICE}
+          </p>
           {loading ? (
             <div className="space-y-4">
               <div className="h-28 bg-white border border-slate-200 rounded-lg animate-pulse" />

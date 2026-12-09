@@ -1,52 +1,11 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
-import type { MetricThreshold, Patient } from '../types/clinical.ts';
+import type { NewPatientInput } from '../types/clinical.ts';
 
 interface NewPatientModalProps {
   onClose: () => void;
-  onCreate: (input: Omit<Patient, 'patient_id'> & { patient_id?: string }) => Promise<void>;
+  onCreate: (input: NewPatientInput) => Promise<void>;
 }
-
-const DEFAULT_THRESHOLDS: Record<string, MetricThreshold> = {
-  heart_rate_bpm: {
-    label: 'Nhịp tim',
-    unit: 'bpm',
-    min: 55,
-    max: 100,
-    critical_min: 40,
-    critical_max: 120,
-  },
-  spo2_percent: {
-    label: 'SpO2',
-    unit: '%',
-    min: 92,
-    critical_min: 88,
-  },
-  systolic_bp_mmhg: {
-    label: 'Huyết áp tâm thu',
-    unit: 'mmHg',
-    min: 95,
-    max: 140,
-    critical_min: 80,
-    critical_max: 170,
-  },
-  diastolic_bp_mmhg: {
-    label: 'Huyết áp tâm trương',
-    unit: 'mmHg',
-    min: 60,
-    max: 90,
-    critical_min: 50,
-    critical_max: 110,
-  },
-  temperature_c: {
-    label: 'Nhiệt độ',
-    unit: '°C',
-    min: 36.0,
-    max: 37.5,
-    critical_min: 35.0,
-    critical_max: 38.5,
-  },
-};
 
 export function NewPatientModal({ onClose, onCreate }: NewPatientModalProps) {
   const [patientId, setPatientId] = useState('');
@@ -91,7 +50,7 @@ export function NewPatientModal({ onClose, onCreate }: NewPatientModalProps) {
               phone: caregiverPhone.trim(),
             }
           : null,
-        nguong_ca_nhan: structuredClone(DEFAULT_THRESHOLDS),
+
       });
       onClose();
     } catch (err) {
@@ -110,7 +69,7 @@ export function NewPatientModal({ onClose, onCreate }: NewPatientModalProps) {
               Tiếp nhận bệnh nhân mới
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Khởi tạo hồ sơ kèm bảng ngưỡng sinh tồn cá nhân mặc định
+              Hồ sơ dùng ngưỡng sinh tồn mặc định từ cấu hình minh họa, chưa duyệt.
             </p>
           </div>
           <button

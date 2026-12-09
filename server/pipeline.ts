@@ -1,5 +1,6 @@
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import crypto from 'node:crypto';
+import { MONITORING_CONFIG } from './monitoringConfig.ts';
 import type {
   AlertTicket,
   Evaluation,
@@ -102,6 +103,7 @@ export function evaluateThresholds(
   metrics: Record<string, number>,
   history: Evaluation[]
 ): RuleResult {
+  const { minimum_delta, latest_delta_weight } = MONITORING_CONFIG.trend;
   const findings: RuleFinding[] = [];
   let overall: SeverityLevel = 'NORMAL';
   let anyTrigger = false;
@@ -161,13 +163,13 @@ export function evaluateThresholds(
     if (prevValues.length >= 1) {
       const lastVal = prevValues[prevValues.length - 1];
       const delta = value - lastVal;
-      if (Math.abs(delta) >= 0.2) {
+      if (Math.abs(delta) >= minimum_delta) {
         trend = delta > 0 ? 'rising' : 'falling';
         // Smooth projection with previous 2 deltas if available
         let slope = delta;
         if (prevValues.length >= 2) {
           const prevDelta = lastVal - prevValues[prevValues.length - 2];
-          slope = delta * 0.65 + prevDelta * 0.35;
+          slope = delta * latest_delta_weight + prevDelta * (1 - latest_delta_weight);
         }
         projectedNext = Number((value + slope).toFixed(1));
         if (
@@ -217,15 +219,23 @@ export function computeLocalAnomaly(
   ruleResult: RuleResult,
   history: Evaluation[]
 ): LocalAnomaly {
+  const config = MONITORING_CONFIG.anomaly;
+  const { weights, attention_cutoffs } = config;
+  const {
+    low_spo2_high_heart_rate: lowSpo2HighHr,
+    high_systolic_bp: highSbp,
+    high_temperature_high_heart_rate: highTempHighHr,
+    low_heart_rate_low_systolic_bp: lowHrLowSbp,
+  } = config.patterns;
   let score = 0;
   const patterns: AnomalyPattern[] = [];
   const zAnomalies: ZAnomaly[] = [];
   const insights: string[] = [];
 
   for (const f of ruleResult.findings) {
-    if (f.status === 'CRITICAL') score += 35;
-    else if (f.status === 'WARNING') score += 18;
-    else if (f.projected_crossing) score += 8;
+    if (f.status === 'CRITICAL') score += weights.critical;
+    else if (f.status === 'WARNING') score += weights.warning;
+    else if (f.projected_crossing) score += weights.projected_crossing;
   }
 
   // Combinations of measured values
@@ -234,8 +244,9 @@ export function computeLocalAnomaly(
   const sbp = metrics.systolic_bp_mmhg;
   const temp = metrics.temperature_c;
 
-  if (typeof spo2 === 'number' && typeof hr === 'number' && spo2 < 92 && hr > 100) {
-    const bonus = spo2 < 88 ? 20 : 15;
+  if (typeof spo2 === 'number' && typeof hr === 'number' &&
+      spo2 < lowSpo2HighHr.spo2_below && hr > lowSpo2HighHr.heart_rate_above) {
+    const bonus = spo2 < lowSpo2HighHr.extra_bonus_spo2_below ? lowSpo2HighHr.increased_bonus : lowSpo2HighHr.bonus;
     score += bonus;
     patterns.push({
       code: 'LOW_SPO2_HIGH_HEART_RATE',
@@ -244,8 +255,8 @@ export function computeLocalAnomaly(
     });
   }
 
-  if (typeof sbp === 'number' && sbp >= 155) {
-    const bonus = sbp >= 170 ? 20 : 12;
+  if (typeof sbp === 'number' && sbp >= highSbp.systolic_at_least) {
+    const bonus = sbp >= highSbp.extra_bonus_systolic_at_least ? highSbp.increased_bonus : highSbp.bonus;
     score += bonus;
     patterns.push({
       code: 'HIGH_SYSTOLIC_BP',
@@ -254,8 +265,9 @@ export function computeLocalAnomaly(
     });
   }
 
-  if (typeof temp === 'number' && typeof hr === 'number' && temp >= 38.2 && hr >= 100) {
-    const bonus = 14;
+  if (typeof temp === 'number' && typeof hr === 'number' &&
+      temp >= highTempHighHr.temperature_at_least && hr >= highTempHighHr.heart_rate_at_least) {
+    const bonus = highTempHighHr.bonus;
     score += bonus;
     patterns.push({
       code: 'HIGH_TEMPERATURE_HIGH_HEART_RATE',
@@ -264,8 +276,9 @@ export function computeLocalAnomaly(
     });
   }
 
-  if (typeof hr === 'number' && typeof sbp === 'number' && hr < 50 && sbp < 95) {
-    const bonus = 18;
+  if (typeof hr === 'number' && typeof sbp === 'number' &&
+      hr < lowHrLowSbp.heart_rate_below && sbp < lowHrLowSbp.systolic_below) {
+    const bonus = lowHrLowSbp.bonus;
     score += bonus;
     patterns.push({
       code: 'LOW_HEART_RATE_LOW_SYSTOLIC_BP',
@@ -284,10 +297,10 @@ export function computeLocalAnomaly(
         const mean = vals.reduce((acc, v) => acc + v, 0) / vals.length;
         const variance =
           vals.reduce((acc, v) => acc + Math.pow(v - mean, 2), 0) / vals.length;
-        const std = Math.max(Math.sqrt(variance), 1);
+        const std = Math.max(Math.sqrt(variance), config.minimum_standard_deviation);
         const z = Number(((f.measured_value - mean) / std).toFixed(2));
-        if (Math.abs(z) >= 1.8) {
-          score += 6;
+        if (Math.abs(z) >= config.z_score_cutoff) {
+          score += weights.z_anomaly;
           zAnomalies.push({
             metric_name: f.metric_name,
             label: f.label,
@@ -311,9 +324,9 @@ export function computeLocalAnomaly(
 
   const clampedScore = Math.max(0, Math.min(100, Math.round(score)));
   let attentionLevel: AttentionLevel = 'LOW';
-  if (clampedScore >= 75 || ruleResult.overall_severity === 'CRITICAL') attentionLevel = 'VERY_HIGH';
-  else if (clampedScore >= 50) attentionLevel = 'HIGH';
-  else if (clampedScore >= 20 || ruleResult.overall_severity === 'WARNING') attentionLevel = 'MODERATE';
+  if (clampedScore >= attention_cutoffs.very_high || ruleResult.overall_severity === 'CRITICAL') attentionLevel = 'VERY_HIGH';
+  else if (clampedScore >= attention_cutoffs.high) attentionLevel = 'HIGH';
+  else if (clampedScore >= attention_cutoffs.moderate || ruleResult.overall_severity === 'WARNING') attentionLevel = 'MODERATE';
 
   return {
     anomaly_score: clampedScore,
@@ -629,7 +642,7 @@ export function createAlertTicketIfNeeded(params: {
       ? {
           tier: 1,
           target: 'Bác sĩ trực & Điều dưỡng trưởng',
-          escalate_after_minutes: 5,
+          escalate_after_minutes: MONITORING_CONFIG.alerts.escalation_minutes.CRITICAL,
           next_tier_target: 'Đội cấp cứu nội viện (Code Blue)',
         }
       : {
@@ -637,7 +650,7 @@ export function createAlertTicketIfNeeded(params: {
           target: patient.caregiver
             ? `Điều dưỡng buồng & Người nhà (${patient.caregiver.name})`
             : 'Điều dưỡng buồng bệnh',
-          escalate_after_minutes: 15,
+          escalate_after_minutes: MONITORING_CONFIG.alerts.escalation_minutes.WARNING,
           next_tier_target: 'Bác sĩ điều trị phụ trách',
         },
   };
