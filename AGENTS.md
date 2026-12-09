@@ -4,7 +4,7 @@
 
 - `src/` contains the React dashboard. `src/App.tsx` coordinates views, `src/components/` holds UI components, `src/types/clinical.ts` defines shared data contracts, and `src/index.css` contains Tailwind styles.
 - `server.ts` starts Express and serves the UI and `/api/*` routes. `server/` holds vital-sign evaluation, simulation, seed data, and persistence. The app writes runtime state to `data/clinical-state.json`.
-- `public/assets/aistudio/` holds the data specification. `esp32_health_monitor/` contains the Arduino MQTT firmware and its setup guide.
+- `public/assets/aistudio/` holds the data specification. `esp32_health_monitor/` contains the Arduino MQTT firmware and its setup guide. `server/mqtt.ts` connects to the optional broker.
 
 ## Build and Development
 
@@ -19,7 +19,7 @@ Match the surrounding TypeScript and TSX style with two-space indentation, singl
 
 ## Testing
 
-The repository has no automated test runner or coverage target. Run the type check and build for web changes. For changes to readings or alerts, start the app, check `/api/health`, submit an abnormal reading in the IoT simulator, and verify the resulting alert. For firmware changes, compile in Arduino IDE and verify MQTT output with mock sensors using the firmware README. Review `data/clinical-state.json` for local simulation changes before staging.
+The repository has no automated test runner or coverage target. Run the type check and build for web changes. For changes to readings or alerts, start the app, check `/api/health`, submit an abnormal reading in the IoT simulator, and verify the resulting alert. For firmware changes, compile in Arduino IDE and verify MQTT output with mock sensors using the firmware README. Runtime state and its migration backup are ignored by Git.
 
 ## Commits and Pull Requests
 

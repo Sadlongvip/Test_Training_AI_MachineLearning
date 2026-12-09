@@ -16,18 +16,14 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { ANOMALY_SCORE_DESCRIPTION, MONITORING_CONFIG_NOTICE } from './types/clinical.ts';
+import { ANOMALY_SCORE_DESCRIPTION, GEMINI_ISSUE_LABELS, MONITORING_CONFIG_NOTICE } from './types/clinical.ts';
 import type {
   AlertStatusChange,
   ClinicalState,
-  ExaminationRecord,
   InputReading,
   NewPatientInput,
   Patient,
-  PrescriptionMedication,
-  PrescriptionStatus,
   SeverityLevel,
-  VisitType,
 } from './types/clinical.ts';
 import {
   severityLabel,
@@ -35,15 +31,13 @@ import {
   sexLabel,
 } from './utils/formatters.ts';
 import { VitalsOverviewTab } from './components/VitalsOverviewTab.tsx';
-import { ExamHistoryTab } from './components/ExamHistoryTab.tsx';
-import { PrescriptionsTab } from './components/PrescriptionsTab.tsx';
 import { PatientProfileTab } from './components/PatientProfileTab.tsx';
 import { AlertQueueView } from './components/AlertQueueView.tsx';
 import { IoTSimulatorView } from './components/IoTSimulatorView.tsx';
 import { NewPatientModal } from './components/NewPatientModal.tsx';
 
 type MainView = 'patients' | 'alerts' | 'simulator';
-type PatientTab = 'vitals' | 'exams' | 'prescriptions' | 'profile';
+type PatientTab = 'vitals' | 'profile';
 
 export default function App() {
   const [state, setState] = useState<ClinicalState | null>(null);
@@ -59,8 +53,6 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showNewPatientModal, setShowNewPatientModal] = useState(false);
 
-  const [highlightedRxId, setHighlightedRxId] = useState<string | null>(null);
-  const [prefilledExam, setPrefilledExam] = useState<ExaminationRecord | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [simRunning, setSimRunning] = useState(true);
   const [simTotal, setSimTotal] = useState(0);
@@ -248,91 +240,6 @@ export default function App() {
     await fetchState(true);
   };
 
-  const handleCreateExamination = async (payload: {
-    visit_date: string;
-    visit_type: VisitType;
-    department: string;
-    doctor_name: string;
-    chief_complaint: string;
-    clinical_findings: string;
-    diagnosis: string;
-    icd10_code: string;
-    vital_snapshot?: Record<string, number>;
-    treatment_plan: string;
-    follow_up_date?: string | null;
-  }) => {
-    if (!selectedPatient) return;
-    const res = await fetch(
-      `/api/patients/${encodeURIComponent(selectedPatient.patient_id)}/examinations`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      }
-    );
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Lưu phiếu khám thất bại.');
-    await fetchState(true);
-  };
-
-  const handleCreatePrescription = async (payload: {
-    exam_id?: string | null;
-    prescribed_by: string;
-    department: string;
-    diagnosis: string;
-    valid_until?: string | null;
-    clinical_notes: string;
-    medications: Omit<PrescriptionMedication, 'med_id'>[];
-  }) => {
-    if (!selectedPatient) return;
-    const res = await fetch(
-      `/api/patients/${encodeURIComponent(selectedPatient.patient_id)}/prescriptions`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      }
-    );
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Kê đơn thuốc thất bại.');
-    setHighlightedRxId(data.prescription.rx_id);
-    await fetchState(true);
-  };
-
-  const handleUpdatePrescription = async (
-    rxId: string,
-    patch: {
-      status?: PrescriptionStatus;
-      diagnosis?: string;
-      clinical_notes?: string;
-      valid_until?: string | null;
-      medications?: PrescriptionMedication[];
-      revised_by?: string;
-      revision_summary?: string;
-    }
-  ) => {
-    const res = await fetch(`/api/prescriptions/${encodeURIComponent(rxId)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(patch),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Cập nhật đơn thuốc thất bại.');
-    setHighlightedRxId(rxId);
-    await fetchState(true);
-  };
-
-  const handleDispensePrescription = async (rxId: string, actor?: string) => {
-    const res = await fetch(`/api/prescriptions/${encodeURIComponent(rxId)}/dispense`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ actor }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Xác nhận cấp phát thất bại.');
-    await fetchState(true);
-  };
-
   const updateAlert = async (alertId: string, route: 'ack' | 'status', input: { actor: string } | AlertStatusChange) => {
     const res = await fetch(`/api/alerts/${encodeURIComponent(alertId)}/${route}`, {
       method: route === 'ack' ? 'POST' : 'PATCH',
@@ -375,7 +282,7 @@ export default function App() {
       {/* Brand Header */}
       <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
         <span className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
-          VitalCare
+          ANACARE
         </span>
         <button
           type="button"
@@ -554,7 +461,9 @@ export default function App() {
           </div>
           <p className="text-slate-600">Gemini chỉ dùng số đo mô phỏng do máy chủ tạo độc lập.</p>
           <div className="text-[11px] text-slate-500 font-mono-tabular truncate">
-            {state.config.model} · {state.config.gemini_available ? 'API sẵn sàng' : 'Local AI Fallback'}
+            {state.config.model} · {({
+              disabled: 'Đã tắt', checking: 'Đang kiểm tra model', ready: 'Sẵn sàng', unavailable: 'Không khả dụng',
+            })[state.config.gemini_status]}
           </div>
         </div>
       )}
@@ -573,15 +482,6 @@ export default function App() {
   const patientEvaluations = selectedPatient
     ? state?.evaluations[selectedPatient.patient_id] ?? []
     : [];
-  const patientExams = selectedPatient
-    ? state?.examinations[selectedPatient.patient_id] ?? []
-    : [];
-  const patientPrescriptions = selectedPatient
-    ? state?.prescriptions[selectedPatient.patient_id] ?? []
-    : [];
-  const latestEvaluation =
-    patientEvaluations.length > 0 ? patientEvaluations[patientEvaluations.length - 1] : null;
-
   return (
     <div className="min-h-screen flex bg-slate-50 text-slate-900">
       {/* Desktop Sidebar */}
@@ -613,7 +513,7 @@ export default function App() {
             </button>
             <div className="flex items-center gap-2 text-sm min-w-0">
               <span className="text-slate-400 hidden sm:inline whitespace-nowrap">
-                {mainView === 'patients' ? 'Quản lý bệnh nhân' : 'Giám sát lâm sàng'}
+                {mainView === 'patients' ? 'Quản lý bệnh nhân' : 'Theo dõi chăm sóc'}
               </span>
               <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
                 /
@@ -688,6 +588,12 @@ export default function App() {
           <p className="rounded-md border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-950">
             {MONITORING_CONFIG_NOTICE}
           </p>
+          {state?.config.gemini_status === 'unavailable' && state.config.gemini_issue && (
+            <div role="status" className="rounded-md border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-950">
+              <p className="font-semibold">AI hiện không khả dụng. Hệ thống tiếp tục đánh giá tại chỗ.</p>
+              <p>{GEMINI_ISSUE_LABELS[state.config.gemini_issue]}</p>
+            </div>
+          )}
           {loading ? (
             <div className="space-y-4">
               <div className="h-28 bg-white border border-slate-200 rounded-lg animate-pulse" />
@@ -764,14 +670,6 @@ export default function App() {
                       <Activity className="w-3.5 h-3.5 text-teal-700" />
                       Ghi nhận sinh tồn
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setPatientTab('prescriptions')}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 rounded-md transition-colors whitespace-nowrap shrink-0"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      Đơn thuốc trực tuyến
-                    </button>
                   </div>
                 </div>
 
@@ -804,21 +702,13 @@ export default function App() {
                 </div>
               </section>
 
-              {/* 4-Tab Clinical Workspace Switcher */}
+              {/* Patient workspace tabs */}
               <div className="border-b border-slate-200 flex items-center gap-6 overflow-x-auto no-print">
                 {(
                   [
                     {
                       id: 'vitals',
                       label: `Tổng quan & Sinh tồn (${patientEvaluations.length})`,
-                    },
-                    {
-                      id: 'exams',
-                      label: `Lịch sử khám bệnh (${patientExams.length})`,
-                    },
-                    {
-                      id: 'prescriptions',
-                      label: `Đơn thuốc trực tuyến (${patientPrescriptions.length})`,
                     },
                     {
                       id: 'profile',
@@ -847,36 +737,6 @@ export default function App() {
                   patient={selectedPatient}
                   evaluations={patientEvaluations}
                   onOpenNewReading={() => setMainView('simulator')}
-                />
-              )}
-
-              {patientTab === 'exams' && (
-                <ExamHistoryTab
-                  patient={selectedPatient}
-                  examinations={patientExams}
-                  latestEvaluation={latestEvaluation}
-                  onCreateExamination={handleCreateExamination}
-                  onJumpToPrescription={(rxId) => {
-                    setHighlightedRxId(rxId);
-                    setPatientTab('prescriptions');
-                  }}
-                  onCreatePrescriptionFromExam={(exam) => {
-                    setPrefilledExam(exam);
-                    setPatientTab('prescriptions');
-                  }}
-                />
-              )}
-
-              {patientTab === 'prescriptions' && (
-                <PrescriptionsTab
-                  patient={selectedPatient}
-                  prescriptions={patientPrescriptions}
-                  highlightedRxId={highlightedRxId}
-                  prefilledExam={prefilledExam}
-                  onClearPrefilledExam={() => setPrefilledExam(null)}
-                  onCreatePrescription={handleCreatePrescription}
-                  onUpdatePrescription={handleUpdatePrescription}
-                  onDispensePrescription={handleDispensePrescription}
                 />
               )}
 

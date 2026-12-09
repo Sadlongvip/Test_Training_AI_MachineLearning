@@ -6,7 +6,8 @@ import type { Response } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
-import { DEFAULT_MODEL, isGeminiAvailable } from './server/pipeline.ts';
+import { getGeminiConfig } from './server/gemini.ts';
+import { getMqttStatus, startMqttSubscriber, stopMqttSubscriber } from './server/mqtt.ts';
 import { vitalSimulator } from './server/simulator.ts';
 import { AlertWorkflowError, clinicalStore } from './server/store.ts';
 
@@ -30,12 +31,12 @@ async function startServer() {
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
-      gemini_available: isGeminiAvailable(),
-      model: DEFAULT_MODEL,
+      ...getGeminiConfig(),
+      mqtt_status: getMqttStatus(),
     });
   });
 
-  // 2. Full Dashboard State (WEB_DATA_SPEC Section 4 + Exam History + Online Prescriptions)
+  // 2. Full Dashboard State (WEB_DATA_SPEC Section 4)
   app.get('/api/state', async (_req, res) => {
     try {
       const state = await clinicalStore.getState();
@@ -173,97 +174,8 @@ async function startServer() {
     }
   });
 
-  // 6. Medical Examination History (Lịch sử khám bệnh)
-  app.get('/api/patients/:id/examinations', async (req, res) => {
-    try {
-      const examinations = await clinicalStore.getExaminations(req.params.id);
-      res.json({ examinations });
-    } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Lỗi tải lịch sử khám bệnh.' });
-    }
-  });
-
-  app.post('/api/patients/:id/examinations', async (req, res) => {
-    try {
-      const body = req.body ?? {};
-      if (!body.doctor_name || !body.diagnosis || !body.chief_complaint) {
-        return res
-          .status(400)
-          .json({ error: 'Vui lòng nhập đầy đủ bác sĩ khám, triệu chứng chính và chẩn đoán.' });
-      }
-      const exam = await clinicalStore.createExamination(req.params.id, {
-        visit_date: body.visit_date || new Date().toISOString(),
-        visit_type: body.visit_type || 'OUTPATIENT',
-        department: String(body.department || 'Khoa Nội tổng hợp'),
-        doctor_name: String(body.doctor_name),
-        chief_complaint: String(body.chief_complaint),
-        clinical_findings: String(body.clinical_findings || ''),
-        diagnosis: String(body.diagnosis),
-        icd10_code: String(body.icd10_code || 'R69'),
-        vital_snapshot:
-          body.vital_snapshot && typeof body.vital_snapshot === 'object'
-            ? body.vital_snapshot
-            : undefined,
-        treatment_plan: String(body.treatment_plan || ''),
-        follow_up_date: body.follow_up_date || null,
-        linked_rx_id: body.linked_rx_id || null,
-      });
-      res.status(201).json({ examination: exam });
-    } catch (err) {
-      res.status(400).json({ error: err instanceof Error ? err.message : 'Không thể lưu phiếu khám bệnh.' });
-    }
-  });
-
-  // 7. Online Prescription Management (Cập nhật đơn thuốc trực tuyến)
-  app.get('/api/patients/:id/prescriptions', async (req, res) => {
-    try {
-      const prescriptions = await clinicalStore.getPrescriptions(req.params.id);
-      res.json({ prescriptions });
-    } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Lỗi tải đơn thuốc.' });
-    }
-  });
-
-  app.post('/api/patients/:id/prescriptions', async (req, res) => {
-    try {
-      const body = req.body ?? {};
-      if (!body.prescribed_by || !body.diagnosis || !Array.isArray(body.medications) || body.medications.length === 0) {
-        return res.status(400).json({
-          error: 'Vui lòng nhập bác sĩ kê đơn, chẩn đoán và ít nhất 1 thuốc trong đơn.',
-        });
-      }
-      const prescription = await clinicalStore.createPrescription(req.params.id, {
-        exam_id: body.exam_id || null,
-        prescribed_by: String(body.prescribed_by),
-        department: String(body.department || 'Khoa Nội tổng hợp'),
-        diagnosis: String(body.diagnosis),
-        valid_until: body.valid_until || null,
-        clinical_notes: String(body.clinical_notes || ''),
-        medications: body.medications,
-      });
-      res.status(201).json({ prescription });
-    } catch (err) {
-      res.status(400).json({ error: err instanceof Error ? err.message : 'Không thể tạo đơn thuốc trực tuyến.' });
-    }
-  });
-
-  app.patch('/api/prescriptions/:rxId', async (req, res) => {
-    try {
-      const body = req.body ?? {};
-      const prescription = await clinicalStore.updatePrescription(req.params.rxId, body);
-      res.json({ prescription });
-    } catch (err) {
-      res.status(400).json({ error: err instanceof Error ? err.message : 'Không thể cập nhật đơn thuốc.' });
-    }
-  });
-
-  app.post('/api/prescriptions/:rxId/dispense', async (req, res) => {
-    try {
-      const prescription = await clinicalStore.dispensePrescription(req.params.rxId, req.body?.actor);
-      res.json({ prescription });
-    } catch (err) {
-      res.status(400).json({ error: err instanceof Error ? err.message : 'Không thể xác nhận cấp phát thuốc.' });
-    }
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'Không tìm thấy API.' });
   });
 
   // Vite middleware in development or static dist in production
@@ -283,13 +195,18 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`VitalCare clinical server listening on http://0.0.0.0:${PORT}`);
+  const server = app.listen(PORT, '0.0.0.0', () => {
+    console.log(`ANACARE server listening on http://0.0.0.0:${PORT}`);
+    startMqttSubscriber();
     vitalSimulator.start();
+  });
+  server.on('close', () => {
+    stopMqttSubscriber();
+    vitalSimulator.stop();
   });
 }
 
 startServer().catch((err) => {
-  console.error('Failed to start VitalCare server:', err);
+  console.error('Failed to start ANACARE server:', err);
   process.exit(1);
 });

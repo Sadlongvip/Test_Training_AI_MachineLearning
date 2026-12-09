@@ -1,6 +1,6 @@
-# VitalCare · Theo dõi sinh tồn và cảnh báo
+# ANACARE · Theo dõi sinh tồn và cảnh báo
 
-VitalCare là bản mẫu web theo dõi chỉ số sinh tồn theo từng bệnh nhân. Dashboard nhận lượt đo từ biểu mẫu, JSON theo định dạng thiết bị hoặc bộ mô phỏng, với tùy chọn phát lại dữ liệu mẫu JSON và CSV. Hệ thống đối chiếu số đo với ngưỡng trong hồ sơ, hiển thị xu hướng và đưa các cảnh báo vào hàng đợi để điều dưỡng tiếp nhận, theo dõi và đóng. Dashboard cũng hỗ trợ quản lý hồ sơ bệnh nhân, ghi nhận lịch sử khám, cập nhật đơn thuốc và xác nhận cấp phát.
+ANACARE là bản mẫu web theo dõi sinh tồn tại cơ sở chăm sóc người cao tuổi. Dashboard nhận số đo từ ESP32 qua MQTT, API HTTP, biểu mẫu hoặc bộ mô phỏng. Hệ thống quản lý hồ sơ chăm sóc, đối chiếu số đo với ngưỡng cá nhân, hiển thị xu hướng và đưa cảnh báo vào hàng đợi để xem xét, xử lý và đóng.
 
 **Các ngưỡng sinh tồn, điểm bất thường và thời gian cảnh báo là giá trị minh họa, chưa duyệt.** Dự án dùng các giá trị này và dữ liệu mẫu để trình diễn luồng phần mềm.
 
@@ -11,24 +11,26 @@ VitalCare là bản mẫu web theo dõi chỉ số sinh tồn theo từng bệnh
 3. **Lớp 2 — Tóm tắt bất thường tại chỗ.** Máy chủ tính `anomaly_score` từ 0 đến 100, xác định mức cần chú ý và hiển thị các tổ hợp số đo như SpO₂ thấp đồng thời nhịp tim cao. Điểm này tóm tắt độ bất thường của lượt đo, không phải xác suất nguy hiểm.
 4. **Lớp 3 — Gemini và hậu kiểm.** Gemini tắt mặc định ở mỗi lần khởi động. Sau khi bật và cấu hình API key, chỉ các lượt mô phỏng do máy chủ tạo độc lập mới đủ điều kiện gọi Gemini khi lớp 1 ghi nhận dấu hiệu cần xem xét. Với cảnh báo `CRITICAL`, máy chủ tạo, lưu và trả cảnh báo ngay. Ghi chú hợp lệ được bổ sung sau nếu lượt đo đủ điều kiện gọi Gemini.
 
-Dashboard React cập nhật qua `GET /api/state`. Máy chủ lưu hồ sơ, lượt đo, cảnh báo, lịch sử khám và đơn thuốc vào `data/clinical-state.json`. Khi khởi tạo dữ liệu mới, máy chủ dùng các hồ sơ và lượt đo mẫu trong `server/seedData.ts`.
+Dashboard React cập nhật qua `GET /api/state`. Máy chủ lưu hồ sơ, lượt đo và cảnh báo vào `data/clinical-state.json`. Tệp runtime nằm ngoài Git. Khi tệp chưa tồn tại, máy chủ tạo hồ sơ và lượt đo mẫu. Khi đọc dữ liệu cũ còn phần EMR, máy chủ lưu bản gốc vào `data/clinical-state.json.pre-anacare.bak` trước khi trả trạng thái theo cấu trúc mới.
 
 ### Vòng đời cảnh báo
 
 Theo UC15–17, cảnh báo đi qua **Mới → Đang xem xét → Đang xử lý → Đã xử lý → Đã đóng**. Điều dưỡng có thể ghi nhận đã tiếp nhận (ACK) ở bất kỳ bước nào trước khi đóng. ACK chỉ lưu tên người tiếp nhận và thời điểm. Để đóng, người thao tác phải nhập tên và chọn **Xác nhận** hoặc **Báo nhầm**. Hệ thống lưu kết quả cùng tên và thời điểm đóng.
 
+Tuyến hiển thị của `WARNING` là **Caregiver → Nurse**. Tuyến `CRITICAL` là **Nurse → Care Manager**. Mô hình nghiệp vụ ANACARE còn có **Family Member** và **Administrator**. Lịch sử khám, chẩn đoán ICD-10, kê đơn và cấp phát thuốc nằm ngoài phạm vi PoC.
+
 ### Giới hạn truy cập của bản PoC
 
-Bản PoC chưa có đăng nhập hoặc kiểm tra vai trò trên các API. Người truy cập được API có thể cập nhật cảnh báo, hồ sơ và đơn thuốc. Tên người thao tác là thông tin tự khai. Chỉ dùng bản này trong môi trường thử nghiệm và không đưa nguyên trạng vào hệ thống chính.
+Bản PoC chưa có đăng nhập hoặc kiểm tra vai trò trên các API. Người truy cập được API có thể cập nhật cảnh báo và hồ sơ. Tên người thao tác là thông tin tự khai. Chỉ dùng bản này trong môi trường thử nghiệm và không đưa nguyên trạng vào hệ thống chính.
 
 ## Agent AI Gemini làm gì?
 
-Máy chủ gọi Agent Gemini trên đám mây qua Google Gen AI SDK với model `gemini-4-hydrogen`. Payload chỉ chứa các giá trị số mô phỏng của lượt hiện tại, gồm nhịp tim, SpO₂, huyết áp và nhiệt độ. Hồ sơ bệnh nhân, tuổi, giới, bệnh sử, mã định danh và lịch sử đo được xử lý tại chỗ. [Tài liệu model của Google](https://aistudio.google.com/docs/models/gemini-4-hydrogen)
+Máy chủ gọi Agent Gemini trên đám mây qua Google Gen AI SDK. `GEMINI_MODEL` chọn model, mặc định là `gemini-4-hydrogen`. Khi bật Gemini, máy chủ kiểm tra metadata và khả năng tạo nội dung của model. Yêu cầu đánh giá chỉ chứa giá trị số mô phỏng của lượt hiện tại. Hồ sơ, tuổi, giới, bệnh sử, mã định danh và lịch sử đo được xử lý tại chỗ. [Tài liệu model của Google](https://aistudio.google.com/docs/models/gemini-4-hydrogen)
 
 - Gemini có thể chọn tối đa ba mã chỉ số để nhấn mạnh. Máy chủ lọc các mã theo kết quả lớp 1 và dựng ghi chú từ nhãn, giá trị và đơn vị đo. Văn bản tự do từ mô hình bị loại bỏ.
 - Khi Gemini đề xuất mức cao hơn lớp 1, dashboard hiển thị **“AI đề xuất – cần điều dưỡng xem lại”**. Mức cảnh báo và tuyến leo thang vẫn lấy từ lớp 1.
-- Prompt giới hạn Gemini ở việc mô tả số đo và cấm chẩn đoán, suy đoán nguyên nhân, tính nguy cơ y khoa hoặc đề xuất thuốc. Nhân viên nhập và quản lý đơn thuốc qua giao diện riêng.
-- Nếu chưa thiết lập API key, tắt Gemini hoặc yêu cầu Gemini lỗi hay quá 18 giây, máy chủ dùng kết quả đánh giá tại chỗ. Có thể bật hoặc tắt **Gemini Lớp 3** trong thanh bên.
+- Prompt giới hạn Gemini ở việc mô tả số đo và cấm chẩn đoán, suy đoán nguyên nhân, tính nguy cơ y khoa hoặc đề xuất thuốc.
+- Nếu Gemini được bật nhưng thiếu API key, model chưa truy cập được, yêu cầu lỗi hay quá 18 giây, dashboard hiển thị thông báo đề xuất cho UC09/MSG15 **“AI hiện không khả dụng. Hệ thống tiếp tục đánh giá tại chỗ.”** cùng lý do. Có thể bật hoặc tắt **Gemini Lớp 3** trong thanh bên.
 
 ## Chạy dự án trên máy local
 
@@ -61,6 +63,7 @@ npm ci
 
    ```dotenv
    GEMINI_API_KEY="DAN_API_KEY_GOOGLE_VAO_DAY"
+   GEMINI_MODEL="gemini-4-hydrogen"
    PORT=3000
    ```
 
@@ -74,7 +77,7 @@ npm run dev
 
 Mở [dashboard](http://localhost:3000). Chọn **Mô phỏng IoT & AI**, chọn bệnh nhân mẫu và gửi một lượt đo bất thường. Mở hàng đợi cảnh báo để xem kết quả, tiếp nhận hoặc đóng cảnh báo. Bộ mô phỏng tự động chạy khi máy chủ khởi động và có thể tạm dừng bằng nút **Tự động** trên dashboard.
 
-Mở [API kiểm tra trạng thái](http://localhost:3000/api/health) để xem `model` và `gemini_available`. Giá trị `true` nghĩa là máy chủ đã nhận khóa theo kiểm tra cục bộ. Để kiểm tra Gemini, bật **Gemini Lớp 3** rồi dùng **Giả lập bất thường** hoặc phát lại dữ liệu mẫu JSON/CSV. Các lượt gửi từ biểu mẫu và **Payload ESP32 JSON** đi qua hai lớp tại chỗ, kể cả khi Gemini đang bật.
+Mở [API kiểm tra trạng thái](http://localhost:3000/api/health) để xem `model`, `gemini_status`, `gemini_issue` và `mqtt_status`. `gemini_available: true` nghĩa là máy chủ đã kiểm tra thành công metadata của model. Để thử đánh giá Gemini, bật **Gemini Lớp 3**, đợi trạng thái **Sẵn sàng** rồi dùng **Giả lập bất thường** hoặc phát lại dữ liệu mẫu JSON/CSV.
 
 | Lệnh | Mục đích |
 | --- | --- |
@@ -97,6 +100,6 @@ Chỉnh [`config/monitoring.json`](config/monitoring.json) để thay đổi ng�
 
 ## Thử dữ liệu từ ESP32
 
-Firmware gửi số đo lên broker MQTT. Web nhận số đo qua HTTP. Để thử nhanh, lấy JSON từ MQTT và dán vào mục **Payload ESP32 JSON** trong **Mô phỏng IoT & AI**. Để truyền tự động, cần một cầu nối đọc topic MQTT và chuyển JSON sang `POST /api/readings`. [Hướng dẫn cấu hình firmware](esp32_health_monitor/README.md)
+Cấu hình `MQTT_URL` trong `.env` trỏ đến cùng broker với ESP32, ví dụ `mqtt://127.0.0.1:1883` khi broker chạy trên máy chủ. Nếu broker yêu cầu tài khoản, điền `MQTT_USERNAME` và `MQTT_PASSWORD`. Khởi động lại máy chủ và kiểm tra `mqtt_status: "subscribed"` trong `/api/health`. Máy chủ đọc `health/patients/+/readings`, đối chiếu mã trong topic với `patient_id` trong JSON và đánh giá số đo tại chỗ. Để trống `MQTT_URL` khi chỉ muốn chạy web và mô phỏng. [Hướng dẫn cấu hình firmware](esp32_health_monitor/README.md)
 
 Xem thêm [hợp đồng dữ liệu và HTTP API](public/assets/aistudio/WEB_DATA_SPEC_aebb0bc4.md).

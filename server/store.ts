@@ -6,36 +6,82 @@ import type {
   AlertTicket,
   ClinicalState,
   Evaluation,
-  ExaminationRecord,
   InputReading,
   LocalAnomaly,
   NewPatientInput,
   Patient,
-  PrescriptionMedication,
-  PrescriptionRecord,
-  PrescriptionStatus,
 } from '../src/types/clinical.ts';
 import {
-  DEFAULT_MODEL,
   buildLocalHealthCheck,
+  buildAlertEscalation,
   computeLocalAnomaly,
   createAlertTicketIfNeeded,
   evaluateReadingLocally,
   evaluateSimulatedReadingWithGemini,
-  isGeminiAvailable,
 } from './pipeline.ts';
+import { getGeminiConfig, setGeminiEnabled } from './gemini.ts';
 import { MONITORING_CONFIG } from './monitoringConfig.ts';
 import {
   REPLAY_CSV_BATCH,
   REPLAY_JSON_BATCH,
-  SEED_EXAMINATIONS,
   SEED_INITIAL_READINGS,
   SEED_PATIENTS,
-  SEED_PRESCRIPTIONS,
 } from './seedData.ts';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const STATE_FILE = path.resolve(DATA_DIR, 'clinical-state.json');
+const LEGACY_BACKUP_FILE = `${STATE_FILE}.pre-anacare.bak`;
+const LEGACY_DEMO_ROOMS: Record<string, string> = {
+  P001: 'Lão khoa - Giường 01',
+  P002: 'Tim mạch - Giường 04',
+  P003: 'Hô hấp - Giường 07',
+  P004: 'Nội tổng hợp - Giường 12',
+};
+
+function loadState(): ClinicalState | undefined {
+  const raw = fs.readFileSync(STATE_FILE, 'utf-8');
+  let parsed: ClinicalState & { examinations?: unknown; prescriptions?: unknown };
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    if (err instanceof SyntaxError) return undefined;
+    throw err;
+  }
+  if (!parsed || !Array.isArray(parsed.patients) || !parsed.patients.length) return undefined;
+
+  if ('examinations' in parsed || 'prescriptions' in parsed) {
+    if (!fs.existsSync(LEGACY_BACKUP_FILE)) {
+      fs.writeFileSync(LEGACY_BACKUP_FILE, raw, { encoding: 'utf-8', flag: 'wx', mode: 0o600 });
+    } else if (fs.readFileSync(LEGACY_BACKUP_FILE, 'utf-8') !== raw) {
+      throw new Error('Bản sao trạng thái trước ANACARE khác dữ liệu hiện tại. Hãy lưu riêng bản sao trước khi chuyển đổi.');
+    }
+    delete parsed.examinations;
+    delete parsed.prescriptions;
+  }
+  for (const patient of parsed.patients) {
+    if (patient.room && patient.room === LEGACY_DEMO_ROOMS[patient.patient_id]) {
+      patient.room = SEED_PATIENTS.find((seed) => seed.patient_id === patient.patient_id)?.room ?? patient.room;
+    }
+  }
+  migrateLegacyAnomalyData(parsed);
+  parsed.alerts = parsed.alerts.map((previous) => {
+    const alert = migrateLegacyAlert(previous);
+    const { target, next_tier_target } = buildAlertEscalation(alert.severity);
+    return {
+      ...alert,
+      room: alert.room && alert.room === LEGACY_DEMO_ROOMS[alert.patient_id]
+        ? SEED_PATIENTS.find((seed) => seed.patient_id === alert.patient_id)?.room ?? alert.room
+        : alert.room,
+      escalation: {
+        ...alert.escalation,
+        target,
+        next_tier_target,
+      },
+    };
+  });
+  parsed.config = createDefaultConfig();
+  return parsed;
+}
 
 export class AlertWorkflowError extends Error {
   readonly statusCode: 400 | 404 | 409;
@@ -72,10 +118,7 @@ function migrateLegacyAlert(alert: AlertTicket): AlertTicket {
 
 function createDefaultConfig(): ClinicalState['config'] {
   return {
-    model: DEFAULT_MODEL,
-    gemini_available: isGeminiAvailable(),
-    // Cloud analysis requires a fresh opt-in after each server start.
-    use_gemini: false,
+    ...getGeminiConfig(),
     cooldown_minutes: MONITORING_CONFIG.alerts.cooldown_minutes,
   };
 }
@@ -135,18 +178,10 @@ class ClinicalStore {
     }
 
     if (fs.existsSync(STATE_FILE)) {
-      try {
-        const raw = fs.readFileSync(STATE_FILE, 'utf-8');
-        const parsed = JSON.parse(raw) as ClinicalState;
-        if (parsed && Array.isArray(parsed.patients) && parsed.patients.length > 0) {
-          migrateLegacyAnomalyData(parsed);
-          parsed.alerts = parsed.alerts.map(migrateLegacyAlert);
-          parsed.config = createDefaultConfig();
-          this.state = parsed;
-          return this.state;
-        }
-      } catch {
-        // Re-seed if file is corrupted
+      const state = loadState();
+      if (state) {
+        this.state = state;
+        return state;
       }
     }
 
@@ -155,8 +190,6 @@ class ClinicalStore {
       patients: structuredClone(SEED_PATIENTS),
       evaluations: {},
       alerts: [],
-      examinations: structuredClone(SEED_EXAMINATIONS),
-      prescriptions: structuredClone(SEED_PRESCRIPTIONS),
       config: createDefaultConfig(),
     };
 
@@ -203,16 +236,16 @@ class ClinicalStore {
 
   async getState(): Promise<ClinicalState> {
     const s = await this.init();
-    s.config.gemini_available = isGeminiAvailable();
+    Object.assign(s.config, getGeminiConfig());
     return s;
   }
 
   async updateConfig(patch: { use_gemini?: boolean }): Promise<ClinicalState['config']> {
     const s = await this.init();
     if (typeof patch.use_gemini === 'boolean') {
-      s.config.use_gemini = patch.use_gemini;
+      setGeminiEnabled(patch.use_gemini);
     }
-    s.config.gemini_available = isGeminiAvailable();
+    Object.assign(s.config, getGeminiConfig());
     this.persist();
     return s.config;
   }
@@ -241,8 +274,6 @@ class ClinicalStore {
     };
     s.patients.push(newPatient);
     s.evaluations[id] = [];
-    s.examinations[id] = [];
-    s.prescriptions[id] = [];
     this.persist();
     return newPatient;
   }
@@ -300,7 +331,7 @@ class ClinicalStore {
       seqFallback: ++this.seqCounter,
     });
     const isCritical = localEvaluation.rule_result.overall_severity === 'CRITICAL';
-    const useGemini = isSynthetic && s.config.use_gemini;
+    const useGemini = isSynthetic && getGeminiConfig().use_gemini;
     const evaluation = useGemini && !isCritical
       ? await evaluateSimulatedReadingWithGemini(localEvaluation)
       : localEvaluation;
@@ -404,183 +435,6 @@ class ClinicalStore {
     return alert;
   }
 
-  // Medical Examination History CRUD
-  async getExaminations(patientId: string): Promise<ExaminationRecord[]> {
-    const s = await this.init();
-    return s.examinations[patientId] ?? [];
-  }
-
-  async createExamination(
-    patientId: string,
-    input: Omit<ExaminationRecord, 'exam_id' | 'patient_id' | 'created_at'>
-  ): Promise<ExaminationRecord> {
-    const s = await this.init();
-    const patient = s.patients.find((p) => p.patient_id === patientId);
-    if (!patient) throw new Error(`Không tìm thấy bệnh nhân ${patientId}.`);
-
-    const now = new Date();
-    const dateStamp = now.toISOString().slice(0, 10).replace(/-/g, '');
-    const list = s.examinations[patientId] ?? [];
-    const exam: ExaminationRecord = {
-      ...input,
-      exam_id: `EX-${dateStamp}-${String(list.length + 1).padStart(2, '0')}`,
-      patient_id: patientId,
-      visit_date: input.visit_date || now.toISOString(),
-      created_at: now.toISOString(),
-    };
-    list.unshift(exam);
-    s.examinations[patientId] = list;
-    this.persist();
-    return exam;
-  }
-
-  // Online Prescription CRUD & Real-time Revision
-  async getPrescriptions(patientId: string): Promise<PrescriptionRecord[]> {
-    const s = await this.init();
-    return s.prescriptions[patientId] ?? [];
-  }
-
-  async createPrescription(
-    patientId: string,
-    input: {
-      exam_id?: string | null;
-      prescribed_by: string;
-      department: string;
-      diagnosis: string;
-      valid_until?: string | null;
-      clinical_notes: string;
-      medications: Omit<PrescriptionMedication, 'med_id'>[];
-    }
-  ): Promise<PrescriptionRecord> {
-    const s = await this.init();
-    const patient = s.patients.find((p) => p.patient_id === patientId);
-    if (!patient) throw new Error(`Không tìm thấy bệnh nhân ${patientId}.`);
-
-    const now = new Date();
-    const dateStamp = now.toISOString().slice(0, 10).replace(/-/g, '');
-    const list = s.prescriptions[patientId] ?? [];
-    const rxId = `RX-${dateStamp}-${String(list.length + 1).padStart(2, '0')}-${Date.now().toString().slice(-3)}`;
-
-    const rx: PrescriptionRecord = {
-      rx_id: rxId,
-      patient_id: patientId,
-      exam_id: input.exam_id ?? null,
-      prescribed_by: input.prescribed_by.trim(),
-      department: input.department.trim(),
-      diagnosis: input.diagnosis.trim(),
-      status: 'ACTIVE',
-      issued_at: now.toISOString(),
-      updated_at: now.toISOString(),
-      valid_until: input.valid_until ?? null,
-      clinical_notes: input.clinical_notes.trim(),
-      dispensed: false,
-      dispensed_at: null,
-      dispensed_by: null,
-      medications: input.medications.map((m, idx) => ({
-        ...m,
-        med_id: `M-${Date.now().toString().slice(-4)}-${idx + 1}`,
-      })),
-      revision_history: [
-        {
-          revised_at: now.toISOString(),
-          revised_by: input.prescribed_by.trim(),
-          summary: 'Khởi tạo đơn thuốc trực tuyến mới.',
-        },
-      ],
-    };
-
-    list.unshift(rx);
-    s.prescriptions[patientId] = list;
-
-    // Link back to exam if exam_id provided
-    if (input.exam_id) {
-      const exams = s.examinations[patientId] ?? [];
-      const exam = exams.find((e) => e.exam_id === input.exam_id);
-      if (exam) exam.linked_rx_id = rxId;
-    }
-
-    this.persist();
-    return rx;
-  }
-
-  async updatePrescription(
-    rxId: string,
-    patch: {
-      status?: PrescriptionStatus;
-      diagnosis?: string;
-      clinical_notes?: string;
-      valid_until?: string | null;
-      medications?: PrescriptionMedication[];
-      revised_by?: string;
-      revision_summary?: string;
-    }
-  ): Promise<PrescriptionRecord> {
-    const s = await this.init();
-    let found: PrescriptionRecord | undefined;
-    for (const list of Object.values(s.prescriptions)) {
-      found = list.find((r) => r.rx_id === rxId);
-      if (found) break;
-    }
-    if (!found) throw new Error(`Không tìm thấy đơn thuốc ${rxId}.`);
-
-    const nowIso = new Date().toISOString();
-    if (patch.status) found.status = patch.status;
-    if (typeof patch.diagnosis === 'string') found.diagnosis = patch.diagnosis.trim();
-    if (typeof patch.clinical_notes === 'string') {
-      found.clinical_notes = patch.clinical_notes.trim();
-    }
-    if (patch.valid_until !== undefined) found.valid_until = patch.valid_until;
-    if (Array.isArray(patch.medications)) {
-      found.medications = patch.medications.map((m, idx) => ({
-        ...m,
-        med_id: m.med_id || `M-${Date.now().toString().slice(-4)}-${idx + 1}`,
-      }));
-    }
-    found.updated_at = nowIso;
-
-    const actor = patch.revised_by?.trim() || found.prescribed_by;
-    const summary =
-      patch.revision_summary?.trim() ||
-      (patch.status === 'DISCONTINUED'
-        ? 'Ngưng sử dụng đơn thuốc trực tuyến.'
-        : patch.status === 'COMPLETED'
-          ? 'Đánh dấu hoàn tất liệu trình đơn thuốc.'
-          : 'Cập nhật danh mục thuốc / liều dùng trực tuyến.');
-
-    found.revision_history.unshift({
-      revised_at: nowIso,
-      revised_by: actor,
-      summary,
-    });
-
-    this.persist();
-    return found;
-  }
-
-  async dispensePrescription(rxId: string, actor?: string): Promise<PrescriptionRecord> {
-    const s = await this.init();
-    let found: PrescriptionRecord | undefined;
-    for (const list of Object.values(s.prescriptions)) {
-      found = list.find((r) => r.rx_id === rxId);
-      if (found) break;
-    }
-    if (!found) throw new Error(`Không tìm thấy đơn thuốc ${rxId}.`);
-
-    const nowIso = new Date().toISOString();
-    const pharmacist = actor?.trim() || 'DS. Trực nhà thuốc';
-    found.dispensed = true;
-    found.dispensed_at = nowIso;
-    found.dispensed_by = pharmacist;
-    found.updated_at = nowIso;
-    found.revision_history.unshift({
-      revised_at: nowIso,
-      revised_by: pharmacist,
-      summary: 'Xác nhận đã cấp phát thuốc cho bệnh nhân.',
-    });
-
-    this.persist();
-    return found;
-  }
 }
 
 export const clinicalStore = new ClinicalStore();

@@ -1,8 +1,11 @@
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { ThinkingLevel, Type } from '@google/genai';
 import crypto from 'node:crypto';
 import { MONITORING_CONFIG } from './monitoringConfig.ts';
+import { classifyGeminiError, getGeminiConfig, getGeminiSession, reportGeminiIssue } from './gemini.ts';
+import { GEMINI_ISSUE_LABELS } from '../src/types/clinical.ts';
 import type {
   AlertTicket,
+  AlertEscalation,
   Evaluation,
   HealthCheck,
   HealthCheckAlert,
@@ -20,8 +23,6 @@ import type {
 
 export const CLINICAL_DISCLAIMER =
   'Cảnh báo hỗ trợ theo dõi sinh tồn tự động, không thay thế chẩn đoán hoặc quyết định lâm sàng trực tiếp của bác sĩ.';
-
-export const DEFAULT_MODEL = 'gemini-4-hydrogen';
 
 const SEVERITY_RANK: Record<SeverityLevel, number> = {
   NORMAL: 0,
@@ -433,29 +434,6 @@ export function applyGuardrails(
 }
 
 
-let cachedAiClient: GoogleGenAI | null = null;
-function getAiClient(): GoogleGenAI | null {
-  const key = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
-  if (!key || key === 'MY_GEMINI_API_KEY' || key.trim().length < 10) {
-    return null;
-  }
-  if (!cachedAiClient) {
-    cachedAiClient = new GoogleGenAI({
-      apiKey: key.trim(),
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
-    });
-  }
-  return cachedAiClient;
-}
-
-export function isGeminiAvailable(): boolean {
-  return getAiClient() !== null;
-}
-
 export function evaluateReadingLocally(params: {
   patient: Patient;
   rawReading: InputReading;
@@ -492,29 +470,43 @@ export function evaluateReadingLocally(params: {
 
 export async function evaluateSimulatedReadingWithGemini(evaluation: Evaluation): Promise<Evaluation> {
   const { rule_result: ruleResult } = evaluation;
-  if (!ruleResult.any_trigger) return { ...evaluation, model: DEFAULT_MODEL };
+  if (!ruleResult.any_trigger) return evaluation;
 
-  const ai = getAiClient();
-  if (!ai) {
+  const session = getGeminiSession();
+  if (!session) {
+    const config = getGeminiConfig();
+    if (!config.use_gemini) return evaluation;
     return {
       ...evaluation,
-      model: DEFAULT_MODEL,
+      model: config.model,
       engine: 'local_ai_fallback',
-      ai_error: 'Chưa cấu hình GEMINI_API_KEY hợp lệ — sử dụng đánh giá Local AI.',
+      ai_error: config.gemini_issue ? GEMINI_ISSUE_LABELS[config.gemini_issue] : 'Đang kiểm tra model Gemini.',
     };
   }
 
   const payload = buildGeminiPayload(evaluation.metrics);
   if (Object.keys(payload.simulated_metrics).length === 0) return evaluation;
   const aiStart = Date.now();
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 18000);
+  const signal = AbortSignal.timeout(18_000);
+  const fallback = (issue: Parameters<typeof reportGeminiIssue>[1]): Evaluation => {
+    reportGeminiIssue(session, issue);
+    const aiLatencyMs = Date.now() - aiStart;
+    return {
+      ...evaluation,
+      engine: 'local_ai_fallback',
+      model: session.model,
+      ai_error: GEMINI_ISSUE_LABELS[issue],
+      ai_latency_ms: aiLatencyMs,
+      latency_ms: evaluation.latency_ms + aiLatencyMs,
+    };
+  };
+  let response;
   try {
-    const response = await ai.models.generateContent({
-      model: DEFAULT_MODEL,
+    response = await session.client.models.generateContent({
+      model: session.model,
       contents: JSON.stringify(payload),
       config: {
-        abortSignal: controller.signal,
+        abortSignal: signal,
         systemInstruction:
           'Chỉ phân tích số đo sinh tồn mô phỏng đã cung cấp. Không chẩn đoán bệnh, suy đoán nguyên nhân, chấm điểm nguy cơ y khoa, đề xuất thuốc hoặc hướng xử trí. ' +
           'Chỉ trả JSON gồm overall_severity là mức đề xuất để điều dưỡng xem lại và highlight_metric_names là tối đa 3 mã chỉ số đáng chú ý có trong đầu vào. Không thêm văn bản tự do.',
@@ -537,8 +529,15 @@ export async function evaluateSimulatedReadingWithGemini(evaluation: Evaluation)
         },
       },
     });
+  } catch (error) {
+    return fallback(classifyGeminiError(error, signal));
+  }
+  try {
     const aiLatencyMs = Date.now() - aiStart;
-    const parsed = JSON.parse((response.text ?? '{}').trim());
+    const parsed = JSON.parse(response.text ?? 'null');
+    if (!parsed || !Object.hasOwn(SEVERITY_RANK, parsed.overall_severity) || !Array.isArray(parsed.highlight_metric_names)) {
+      return fallback('invalid_response');
+    }
     const { guardrailsApplied, suggestedSeverity, note } = applyGuardrails(parsed, ruleResult);
     const usage = response.usageMetadata;
     return {
@@ -546,7 +545,7 @@ export async function evaluateSimulatedReadingWithGemini(evaluation: Evaluation)
       gemini_note: note,
       gemini_suggested_severity: suggestedSeverity,
       engine: 'gemini+guardrails',
-      model: DEFAULT_MODEL,
+      model: session.model,
       ai_called: true,
       ai_latency_ms: aiLatencyMs,
       guardrails_applied: guardrailsApplied,
@@ -558,20 +557,18 @@ export async function evaluateSimulatedReadingWithGemini(evaluation: Evaluation)
       } : null,
     };
   } catch {
-    const aiLatencyMs = Date.now() - aiStart;
-    return {
-      ...evaluation,
-      engine: 'local_ai_fallback',
-      model: DEFAULT_MODEL,
-      ai_error: controller.signal.aborted
-        ? 'Quá thời gian chờ Gemini — sử dụng kết quả tại chỗ.'
-        : 'Gemini không phản hồi hợp lệ — sử dụng kết quả tại chỗ.',
-      ai_latency_ms: aiLatencyMs,
-      latency_ms: evaluation.latency_ms + aiLatencyMs,
-    };
-  } finally {
-    clearTimeout(timeout);
+    return fallback('invalid_response');
   }
+}
+
+export function buildAlertEscalation(severity: AlertTicket['severity']): AlertEscalation {
+  const critical = severity === 'CRITICAL';
+  return {
+    tier: 1,
+    target: critical ? 'Nurse (Điều dưỡng)' : 'Caregiver (Nhân viên chăm sóc)',
+    escalate_after_minutes: MONITORING_CONFIG.alerts.escalation_minutes[severity],
+    next_tier_target: critical ? 'Care Manager (Quản lý chăm sóc)' : 'Nurse (Điều dưỡng)',
+  };
 }
 
 export function createAlertTicketIfNeeded(params: {
@@ -602,7 +599,6 @@ export function createAlertTicketIfNeeded(params: {
   }
 
   const ticketId = `ALT-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-  const isCritical = sev === 'CRITICAL';
 
   const ticket: AlertTicket = {
     alert_id: ticketId,
@@ -623,21 +619,7 @@ export function createAlertTicketIfNeeded(params: {
     caregiver_message: evaluation.health_check.caregiver_message,
     gemini_note: evaluation.gemini_note,
     gemini_suggested_severity: evaluation.gemini_suggested_severity,
-    escalation: isCritical
-      ? {
-          tier: 1,
-          target: 'Bác sĩ trực & Điều dưỡng trưởng',
-          escalate_after_minutes: MONITORING_CONFIG.alerts.escalation_minutes.CRITICAL,
-          next_tier_target: 'Đội cấp cứu nội viện (Code Blue)',
-        }
-      : {
-          tier: 1,
-          target: patient.caregiver
-            ? `Điều dưỡng buồng & Người nhà (${patient.caregiver.name})`
-            : 'Điều dưỡng buồng bệnh',
-          escalate_after_minutes: MONITORING_CONFIG.alerts.escalation_minutes.WARNING,
-          next_tier_target: 'Bác sĩ điều trị phụ trách',
-        },
+    escalation: buildAlertEscalation(sev),
   };
 
   return { alertTicket: ticket, suppressedByCooldown: false };

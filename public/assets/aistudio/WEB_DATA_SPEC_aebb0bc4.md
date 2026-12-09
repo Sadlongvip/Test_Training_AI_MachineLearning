@@ -4,7 +4,7 @@ Tài liệu này mô tả chi tiết cấu trúc dữ liệu **bệnh nhân**, *
 
 ---
 
-## 1. Dữ liệu cần có của Bệnh nhân (`data/patients.json`)
+## 1. Dữ liệu hồ sơ chăm sóc
 
 Mỗi bệnh nhân là một object trong mảng JSON (được chuẩn hóa qua `loadPatients()` trong `src/loaders.mjs`).
 
@@ -76,7 +76,7 @@ Key là tên chỉ số (VD: `heart_rate_bpm`, `spo2_percent`, `systolic_bp_mmhg
 
 ## 2. Dữ liệu Đầu vào lượt đo (Input Reading)
 
-Hỗ trợ gửi từ **file JSON/CSV** hoặc **payload MQTT từ ESP32** hoặc **POST `/api/readings`** (chuẩn hóa bởi `normalizeReading()` trong `src/loaders.mjs`).
+Máy chủ nhận số đo từ MQTT hoặc `POST /api/readings` và chuẩn hóa bằng `normalizeReading()` trong `server/pipeline.ts`. Bộ mô phỏng cũng có thể phát lại các lượt đo mẫu JSON/CSV.
 
 ### Cấu trúc trường dữ liệu
 
@@ -106,7 +106,9 @@ Hỗ trợ gửi từ **file JSON/CSV** hoặc **payload MQTT từ ESP32** hoặ
 }
 ```
 
-### Ví dụ đầu vào từ ESP32 MQTT (`--esp32` hoặc `POST /api/readings`)
+### Ví dụ đầu vào từ ESP32 qua MQTT
+
+Máy chủ đăng ký `health/patients/+/readings` khi `MQTT_URL` được cấu hình. `patient_id` trong JSON phải khớp đoạn mã trong topic. Payload từ thiết bị đi qua luồng đánh giá tại chỗ.
 
 ```json
 {
@@ -242,13 +244,13 @@ Mỗi phần tử trong mảng `findings`:
 
 ---
 
-## 4. Hợp đồng HTTP API cho Web (`src/server.mjs`)
+## 4. Hợp đồng HTTP API cho Web (`server.ts`)
 
 Khi chạy `node cli.mjs --serve`, server mặc định chạy tại `http://127.0.0.1:8787`:
 
 | Method & Endpoint | Request Body | Response Output | Mục đích trên Web |
 | :--- | :--- | :--- | :--- |
-| `GET /api/health` | — | `{ ok, gemini_available, model }` | Kiểm tra trạng thái server & Gemini. |
+| `GET /api/health` | — | `{ ok, model, use_gemini, gemini_available, gemini_status, gemini_issue, mqtt_status }` | Trạng thái máy chủ, kiểm tra model Gemini và đăng ký MQTT. |
 | `GET /api/state` | — | `{ patients, evaluations, alerts, config }` | Lấy toàn bộ danh sách bệnh nhân, lịch sử đánh giá (`evaluations[patient_id]`), danh sách `alerts`, và cấu hình để render Dashboard. |
 | `POST /api/readings` | Input Reading JSON (xem mục 2) | `201`: `{ evaluation, alertTicket, suppressedByCooldown }` | Gửi lượt đo mới (từ form mô phỏng hoặc ESP32 gateway) và nhận kết quả phân tích realtime. |
 | `POST /api/replay` | `{ source?: "json" \| "csv" }` | `200`: `{ replayed: number }` | Chạy lại bộ dữ liệu mẫu (`readings.json` hoặc `readings.csv`). |
@@ -291,7 +293,8 @@ Gemini trả JSON gồm `overall_severity` (mức đề xuất) và `highlight_m
 
 - **Trạng thái cấu hình AI chung** (từ `GET /api/state` → `config` hoặc `GET /api/health`):
   - `config.model`: Tên model đang cấu hình (VD: `"gemini-4-hydrogen"`).
-  - `config.gemini_available`: `true/false` (đã có `GEMINI_API_KEY` hợp lệ hay chưa).
+  - `config.gemini_available`: `true` khi model đã qua kiểm tra metadata và hỗ trợ tạo nội dung.
+  - `config.gemini_status`: `disabled`, `checking`, `ready` hoặc `unavailable`. `config.gemini_issue` cung cấp lý do khi Gemini không khả dụng. Dashboard hiển thị thông báo đề xuất cho UC09/MSG15 cùng lý do và tiếp tục dùng đánh giá tại chỗ.
   - `config.use_gemini`: `true/false` (pipeline có đang bật Gemini hay không).
 - **Thông tin AI trên từng lượt đánh giá** (`evaluation`):
   - `engine`: Badge hiển thị nguồn đánh giá (`"gemini+guardrails"`, `"local_ai"`, `"local_ai_fallback"`, `"rules_only"`).

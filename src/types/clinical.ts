@@ -19,8 +19,6 @@ export type AlertStatusChange =
   | { status: 'UNDER_REVIEW' | 'IN_PROGRESS' }
   | { status: 'RESOLVED'; note?: string }
   | { status: 'CLOSED'; outcome: AlertOutcome; actor: string };
-export type VisitType = 'OUTPATIENT' | 'INPATIENT_ROUND' | 'EMERGENCY' | 'TELECONSULT';
-export type PrescriptionStatus = 'ACTIVE' | 'COMPLETED' | 'DISCONTINUED' | 'PENDING_REVIEW';
 
 export interface MetricThreshold {
   label: string;
@@ -174,62 +172,6 @@ export interface AlertTicket {
   escalation: AlertEscalation;
 }
 
-export interface ExaminationRecord {
-  exam_id: string;
-  patient_id: string;
-  visit_date: string;
-  visit_type: VisitType;
-  department: string;
-  doctor_name: string;
-  chief_complaint: string;
-  clinical_findings: string;
-  diagnosis: string;
-  icd10_code: string;
-  vital_snapshot?: Record<string, number>;
-  treatment_plan: string;
-  follow_up_date?: string | null;
-  linked_rx_id?: string | null;
-  created_at: string;
-}
-
-export interface PrescriptionMedication {
-  med_id: string;
-  drug_name: string;
-  active_ingredient?: string;
-  dosage: string;
-  route: string;
-  frequency: string;
-  timing_note: string;
-  duration_days: number;
-  quantity: number;
-  unit: string;
-}
-
-export interface PrescriptionRevision {
-  revised_at: string;
-  revised_by: string;
-  summary: string;
-}
-
-export interface PrescriptionRecord {
-  rx_id: string;
-  patient_id: string;
-  exam_id?: string | null;
-  prescribed_by: string;
-  department: string;
-  diagnosis: string;
-  status: PrescriptionStatus;
-  issued_at: string;
-  updated_at: string;
-  valid_until?: string | null;
-  clinical_notes: string;
-  dispensed: boolean;
-  dispensed_at?: string | null;
-  dispensed_by?: string | null;
-  medications: PrescriptionMedication[];
-  revision_history: PrescriptionRevision[];
-}
-
 export type NewPatientInput = Omit<Patient, 'patient_id' | 'nguong_ca_nhan'> &
   Partial<Pick<Patient, 'patient_id' | 'nguong_ca_nhan'>>;
 
@@ -237,14 +179,25 @@ export interface SystemConfig {
   model: string;
   gemini_available: boolean;
   use_gemini: boolean;
+  gemini_status: 'disabled' | 'checking' | 'ready' | 'unavailable';
+  gemini_issue: GeminiIssue | null;
   cooldown_minutes: number;
 }
+
+export type GeminiIssue = 'missing_key' | 'invalid_model' | 'access_denied' | 'provider_error' | 'timeout' | 'invalid_response';
+
+export const GEMINI_ISSUE_LABELS: Record<GeminiIssue, string> = {
+  missing_key: 'Chưa cấu hình API key Gemini.',
+  invalid_model: 'Không tìm thấy model hoặc model không hỗ trợ tạo nội dung.',
+  access_denied: 'API key chưa có quyền truy cập Gemini hoặc model này.',
+  provider_error: 'Dịch vụ Gemini đang gặp lỗi hoặc giới hạn yêu cầu.',
+  timeout: 'Yêu cầu Gemini đã quá thời gian chờ.',
+  invalid_response: 'Gemini trả về phản hồi không hợp lệ.',
+};
 
 export interface ClinicalState {
   patients: Patient[];
   evaluations: Record<string, Evaluation[]>;
   alerts: AlertTicket[];
-  examinations: Record<string, ExaminationRecord[]>;
-  prescriptions: Record<string, PrescriptionRecord[]>;
   config: SystemConfig;
 }

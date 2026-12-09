@@ -6,3 +6,5 @@ coverage/
 *.log
 .env*
 !.env.example
+/data/clinical-state.json
+/data/clinical-state.json.pre-anacare.bak

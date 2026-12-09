@@ -170,7 +170,7 @@ export function AlertQueueView({
                         {patient?.full_name ?? ticket.patient_id}
                       </button>
                       <span className="text-xs text-slate-500 font-mono-tabular">
-                        {ticket.patient_id} · {ticket.room ?? 'Chưa phân buồng'} · Lượt {ticket.reading_id}
+                        {ticket.patient_id} · {ticket.room ?? 'Chưa xếp phòng'} · Lượt {ticket.reading_id}
                       </span>
                     </div>
 
