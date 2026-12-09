@@ -1,7 +1,7 @@
 import type {
   EngineType,
   PrescriptionStatus,
-  RiskLevel,
+  AttentionLevel,
   SeverityLevel,
   VisitType,
 } from '../types/clinical.ts';
@@ -85,16 +85,16 @@ export function severitySurfaceStyle(severity: SeverityLevel): string {
   }
 }
 
-export function riskLevelLabel(level: RiskLevel): string {
+export function attentionLevelLabel(level: AttentionLevel): string {
   switch (level) {
-    case 'CRITICAL':
-      return 'Rủi ro rất cao';
+    case 'VERY_HIGH':
+      return 'Rất cao';
     case 'HIGH':
-      return 'Rủi ro cao';
+      return 'Cao';
     case 'MODERATE':
-      return 'Rủi ro trung bình';
+      return 'Trung bình';
     default:
-      return 'Rủi ro thấp';
+      return 'Thấp';
   }
 }
 

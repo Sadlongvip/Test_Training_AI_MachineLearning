@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { AlertTriangle, Bell, Check, CheckCircle2, Clock } from 'lucide-react';
+import { ANOMALY_SCORE_DESCRIPTION } from '../types/clinical.ts';
 import type { AlertStatus, AlertTicket, Patient } from '../types/clinical.ts';
 import { formatDateTime, severityLabel, severityTextColor } from '../utils/formatters.ts';
 import { GeminiSeveritySuggestion } from './GeminiSeveritySuggestion.tsx';
@@ -139,7 +140,9 @@ export function AlertQueueView({
                         {ticket.alert_id}
                       </span>
                       <span aria-hidden="true">·</span>
-                      <span className="font-mono-tabular">Điểm rủi ro: {ticket.risk_score}/100</span>
+                      <span className="font-mono-tabular" title={ANOMALY_SCORE_DESCRIPTION}>
+                        Điểm bất thường: {ticket.anomaly_score}/100
+                      </span>
                       <span aria-hidden="true">·</span>
                       <span className="font-medium text-slate-700">
                         Trạng thái: {statusText(ticket.status)}

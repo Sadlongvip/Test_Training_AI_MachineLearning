@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Play, RefreshCw, Send } from 'lucide-react';
+import { ANOMALY_SCORE_DESCRIPTION } from '../types/clinical.ts';
 import type { AlertTicket, Evaluation, InputReading, Patient } from '../types/clinical.ts';
 import { engineLabel, severityLabel, severityTextColor } from '../utils/formatters.ts';
 import { GeminiSeveritySuggestion } from './GeminiSeveritySuggestion.tsx';
@@ -59,26 +60,26 @@ export function IoTSimulatorView({
   } | null>(null);
   const [replayNotice, setReplayNotice] = useState<string | null>(null);
 
-  const applyPreset = (preset: 'normal' | 'copd' | 'hypertension' | 'fever') => {
+  const applyPreset = (preset: 'normal' | 'lowSpo2' | 'highBloodPressure' | 'highTemperature') => {
     if (preset === 'normal') {
       setHeartRate('76');
       setSpo2('97');
       setSbp('124');
       setDbp('78');
       setTemp('36.6');
-    } else if (preset === 'copd') {
+    } else if (preset === 'lowSpo2') {
       setHeartRate('122');
       setSpo2('87');
       setSbp('148');
       setDbp('90');
       setTemp('37.1');
-    } else if (preset === 'hypertension') {
+    } else if (preset === 'highBloodPressure') {
       setHeartRate('98');
       setSpo2('95');
       setSbp('176');
       setDbp('108');
       setTemp('36.8');
-    } else if (preset === 'fever') {
+    } else if (preset === 'highTemperature') {
       setHeartRate('118');
       setSpo2('93');
       setSbp('118');
@@ -207,9 +208,8 @@ export function IoTSimulatorView({
                   </div>
                 </div>
 
-                {/* Quick clinical scenario buttons */}
                 <div className="space-y-1.5">
-                  <div className="text-xs font-medium text-slate-500">Kịch bản lâm sàng nhanh:</div>
+                  <div className="text-xs font-medium text-slate-500">Mẫu số đo</div>
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
@@ -220,24 +220,24 @@ export function IoTSimulatorView({
                     </button>
                     <button
                       type="button"
-                      onClick={() => applyPreset('copd')}
+                      onClick={() => applyPreset('lowSpo2')}
                       className="px-2.5 py-1 text-xs border border-red-200 rounded hover:bg-red-50 text-red-700"
                     >
-                      Thiếu oxy + Nhịp nhanh
+                      SpO2 thấp + Nhịp tim cao
                     </button>
                     <button
                       type="button"
-                      onClick={() => applyPreset('hypertension')}
+                      onClick={() => applyPreset('highBloodPressure')}
                       className="px-2.5 py-1 text-xs border border-amber-200 rounded hover:bg-amber-50 text-amber-800"
                     >
-                      Tăng huyết áp kịch phát
+                      Huyết áp cao
                     </button>
                     <button
                       type="button"
-                      onClick={() => applyPreset('fever')}
+                      onClick={() => applyPreset('highTemperature')}
                       className="px-2.5 py-1 text-xs border border-amber-200 rounded hover:bg-amber-50 text-amber-800"
                     >
-                      Sốt cao + Nhịp nhanh
+                      Nhiệt độ cao + Nhịp tim cao
                     </button>
                   </div>
                 </div>
@@ -390,7 +390,7 @@ export function IoTSimulatorView({
               <div className="flex flex-wrap items-center gap-2 text-slate-600">
                 <span>Engine: <strong className="text-slate-900">{engineLabel(lastResult.evaluation.engine)}</strong></span>
                 <span aria-hidden="true">·</span>
-                <span className="font-mono-tabular">Điểm rủi ro: {lastResult.evaluation.local_risk.risk_score}/100</span>
+                <span className="font-mono-tabular">Điểm bất thường: {lastResult.evaluation.local_anomaly.anomaly_score}/100</span>
                 <span aria-hidden="true">·</span>
                 <span className="font-mono-tabular">{lastResult.evaluation.latency_ms} ms</span>
               </div>
@@ -398,6 +398,8 @@ export function IoTSimulatorView({
                 {lastResult.evaluation.health_check.caregiver_message}
               </p>
               <GeminiSeveritySuggestion severity={lastResult.evaluation.gemini_suggested_severity} />
+              {lastResult.evaluation.gemini_note && <p>{lastResult.evaluation.gemini_note}</p>}
+              <p className="text-slate-500">{ANOMALY_SCORE_DESCRIPTION}</p>
               {lastResult.alertTicket && (
                 <p className="text-teal-800 font-mono-tabular">
                   Đã tạo ticket cảnh báo: {lastResult.alertTicket.alert_id}

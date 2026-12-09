@@ -8,12 +8,13 @@ import {
   ShieldCheck,
   TrendingUp,
 } from 'lucide-react';
+import { ANOMALY_SCORE_DESCRIPTION } from '../types/clinical.ts';
 import type { Evaluation, Patient } from '../types/clinical.ts';
 import {
   engineLabel,
   formatDateTime,
   formatShortTime,
-  riskLevelLabel,
+  attentionLevelLabel,
   severityLabel,
   severitySurfaceStyle,
   severityTextColor,
@@ -49,7 +50,7 @@ export function VitalsOverviewTab({
           Chưa có lượt đo sinh tồn nào
         </h3>
         <p className="text-sm text-slate-500 mt-1 max-w-md mx-auto">
-          Ghi nhận lượt đo thủ công hoặc từ thiết bị ESP32 để hệ thống 3 lớp phân tích ngưỡng và rủi ro lâm sàng.
+          Ghi nhận lượt đo thủ công hoặc từ thiết bị ESP32 để hệ thống 3 lớp phân tích ngưỡng và bất thường trong lượt đo.
         </p>
         <button
           type="button"
@@ -63,7 +64,7 @@ export function VitalsOverviewTab({
   }
 
   const findings = latest.rule_result.findings;
-  const risk = latest.local_risk;
+  const anomaly = latest.local_anomaly;
   const hc = latest.health_check;
 
   return (
@@ -99,6 +100,7 @@ export function VitalsOverviewTab({
               {hc.caregiver_message}
             </p>
             <GeminiSeveritySuggestion severity={latest.gemini_suggested_severity} />
+            {latest.gemini_note && <p className="text-sm text-slate-600">{latest.gemini_note}</p>}
 
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 pt-1">
               <span>Nguồn phân tích: <strong className="font-medium text-slate-700">{engineLabel(latest.engine)}</strong></span>
@@ -134,7 +136,7 @@ export function VitalsOverviewTab({
               </span>
               <span className="text-slate-400" aria-hidden="true">→</span>
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/80 border border-slate-200 text-slate-700 font-mono-tabular">
-                <strong>Lớp 2 (Local AI):</strong> {risk.risk_score}/100 ({riskLevelLabel(risk.risk_level)})
+                <strong>Lớp 2 (Local AI):</strong> {anomaly.anomaly_score}/100 ({attentionLevelLabel(anomaly.attention_level)})
               </span>
               <span className="text-slate-400" aria-hidden="true">→</span>
               <span
@@ -156,34 +158,35 @@ export function VitalsOverviewTab({
             </div>
           </div>
 
-          {/* Local Risk Score Summary Block */}
+          {/* Anomaly score summary */}
           <div className="lg:w-64 shrink-0 border border-slate-200/80 bg-white rounded-md p-3.5">
             <div className="flex items-baseline justify-between">
-              <span className="text-xs font-medium text-slate-500">Điểm rủi ro (Lớp 2)</span>
-              <span className={`text-xs font-semibold ${risk.risk_score >= 75 ? 'text-red-700' : risk.risk_score >= 50 ? 'text-amber-700' : 'text-teal-700'}`}>
-                {riskLevelLabel(risk.risk_level)}
+              <span className="text-xs font-medium text-slate-500">Điểm bất thường (Lớp 2)</span>
+              <span className={`text-xs font-semibold ${anomaly.anomaly_score >= 75 ? 'text-red-700' : anomaly.anomaly_score >= 50 ? 'text-amber-700' : 'text-teal-700'}`}>
+                Mức cần chú ý: {attentionLevelLabel(anomaly.attention_level)}
               </span>
             </div>
             <div className="mt-1.5 flex items-baseline gap-1.5">
               <span className="text-2xl font-semibold text-slate-900 font-mono-tabular">
-                {risk.risk_score}
+                {anomaly.anomaly_score}
               </span>
               <span className="text-xs text-slate-400 font-mono-tabular">/ 100</span>
             </div>
             <div className="mt-2 h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
               <div
                 className={`h-full transition-all duration-300 ${
-                  risk.risk_score >= 75
+                  anomaly.anomaly_score >= 75
                     ? 'bg-red-600'
-                    : risk.risk_score >= 50
+                    : anomaly.anomaly_score >= 50
                       ? 'bg-amber-500'
-                      : risk.risk_score >= 20
+                      : anomaly.anomaly_score >= 20
                         ? 'bg-amber-400'
                         : 'bg-teal-600'
                 }`}
-                style={{ width: `${risk.risk_score}%` }}
+                style={{ width: `${anomaly.anomaly_score}%` }}
               />
             </div>
+            <p className="mt-2 text-xs text-slate-600">{ANOMALY_SCORE_DESCRIPTION}</p>
           </div>
         </div>
       </div>
@@ -297,12 +300,12 @@ export function VitalsOverviewTab({
             </h3>
           </div>
 
-          {risk.patterns.length > 0 && (
+          {anomaly.patterns.length > 0 && (
             <div className="space-y-2">
               <div className="text-xs font-medium text-slate-500">
-                Tổ hợp dấu hiệu lâm sàng
+                Tổ hợp số đo bất thường
               </div>
-              {risk.patterns.map((p) => (
+              {anomaly.patterns.map((p) => (
                 <div
                   key={p.code}
                   className="border border-amber-200 bg-amber-50/50 rounded-md p-2.5 text-xs text-slate-700"
@@ -317,13 +320,13 @@ export function VitalsOverviewTab({
             </div>
           )}
 
-          {risk.z_anomalies.length > 0 && (
+          {anomaly.z_anomalies.length > 0 && (
             <div className="space-y-1.5">
               <div className="text-xs font-medium text-slate-500">
                 Biến động bất thường (Z-Score)
               </div>
               <ul className="space-y-1.5">
-                {risk.z_anomalies.map((z) => (
+                {anomaly.z_anomalies.map((z) => (
                   <li
                     key={z.metric_name}
                     className="flex items-center justify-between text-xs border border-slate-200 rounded px-2.5 py-1.5"
@@ -338,11 +341,11 @@ export function VitalsOverviewTab({
             </div>
           )}
 
-          {risk.insights.length > 0 && (
+          {anomaly.insights.length > 0 && (
             <div className="space-y-1.5">
               <div className="text-xs font-medium text-slate-500">Nhận định xu hướng</div>
               <ul className="space-y-1.5 text-xs text-slate-600 list-disc pl-4">
-                {risk.insights.map((ins, i) => (
+                {anomaly.insights.map((ins, i) => (
                   <li key={i} className="leading-relaxed">
                     {ins}
                   </li>
@@ -365,12 +368,12 @@ export function VitalsOverviewTab({
             </div>
           )}
 
-          {risk.patterns.length === 0 &&
-            risk.z_anomalies.length === 0 &&
-            risk.insights.length === 0 &&
+          {anomaly.patterns.length === 0 &&
+            anomaly.z_anomalies.length === 0 &&
+            anomaly.insights.length === 0 &&
             latest.guardrails_applied.length === 0 && (
               <p className="text-xs text-slate-500 leading-relaxed">
-                Không phát hiện tổ hợp bệnh lý bất thường hoặc sai lệch thống kê ở lượt đo hiện tại.
+                Chưa ghi nhận tổ hợp số đo bất thường hoặc sai lệch thống kê ở lượt đo này.
               </p>
             )}
 
@@ -398,7 +401,7 @@ export function VitalsOverviewTab({
                 <th className="py-2.5 px-4 text-right whitespace-nowrap">SpO2</th>
                 <th className="py-2.5 px-4 text-right whitespace-nowrap">Huyết áp</th>
                 <th className="py-2.5 px-4 text-right whitespace-nowrap">Nhiệt độ</th>
-                <th className="py-2.5 px-4 text-right whitespace-nowrap">Rủi ro</th>
+                <th className="py-2.5 px-4 text-right whitespace-nowrap">Điểm bất thường</th>
                 <th className="py-2.5 px-4 whitespace-nowrap">Đánh giá</th>
                 <th className="py-2.5 px-4 whitespace-nowrap">Mức độ</th>
               </tr>
@@ -425,7 +428,7 @@ export function VitalsOverviewTab({
                     {ev.metrics.temperature_c !== undefined ? `${ev.metrics.temperature_c}°C` : '—'}
                   </td>
                   <td className="py-2.5 px-4 text-right font-mono-tabular font-medium text-slate-900">
-                    {ev.local_risk.risk_score}/100
+                    {ev.local_anomaly.anomaly_score}/100
                   </td>
                   <td className="py-2.5 px-4 text-slate-600 whitespace-nowrap">
                     {engineLabel(ev.engine)}

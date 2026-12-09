@@ -135,8 +135,10 @@ Khi xử lý một lượt đo qua `VitalAlertPipeline.evaluate()` và `AlertMan
 | `timestamp` | `string` | Thời gian đo (ISO 8601). |
 | `metrics` | `object` | Các chỉ số đã chuẩn hóa dạng số. |
 | `rule_result` | `object` | Kết quả từ Lớp 1 (`thresholdEngine.mjs`). |
-| `local_risk` | `object` | Kết quả chấm điểm rủi ro từ Lớp 2 (`aiScoring.mjs`). |
-| `health_check` | `object` | Kết luận tổng hợp cuối cùng (từ Local AI hoặc Gemini + Guardrails). |
+| `local_anomaly` | `object` | Tóm tắt bất thường của số đo từ Lớp 2. |
+| `health_check` | `object` | Mức cảnh báo từ Lớp 1 và thông báo dựng từ các số đo. |
+| `gemini_note` | `string` (tùy chọn) | Các số đo được Gemini chọn và máy chủ dựng lại từ Lớp 1. |
+| `gemini_suggested_severity` | `string` (tùy chọn) | Mức cao hơn do Gemini đề xuất để điều dưỡng xem lại. |
 | `engine` | `string` | Engine thực tế đã chạy: `"rules_only"`, `"local_ai"`, `"local_ai_fallback"`, hoặc `"gemini+guardrails"`. |
 | `model` | `string \| null` | Tên model Gemini (VD: `"gemini-4-hydrogen"`) hoặc `null`. |
 | `ai_called` | `boolean` | `true` nếu đã gọi Gemini API thành công. |
@@ -166,16 +168,16 @@ Khi xử lý một lượt đo qua `VitalAlertPipeline.evaluate()` và `AlertMan
 ```
 - `overall_severity`: `"NORMAL"` | `"WARNING"` | `"CRITICAL"` | `"UNKNOWN_THRESHOLD"`.
 
-#### Chi tiết `local_risk` (Dữ liệu cho biểu đồ điểm rủi ro & AI Insights)
+#### Chi tiết `local_anomaly`
 
 ```json
 {
-  "risk_score": 85,
-  "risk_level": "CRITICAL",
+  "anomaly_score": 85,
+  "attention_level": "VERY_HIGH",
   "patterns": [
     {
-      "code": "HYPOXIA_TACHYCARDIA",
-      "description": "SpO2 giảm kèm nhịp tim tăng...",
+      "code": "LOW_SPO2_HIGH_HEART_RATE",
+      "description": "SpO2 thấp (89%) đồng thời nhịp tim cao (125 bpm).",
       "bonus": 15
     }
   ],
@@ -193,8 +195,8 @@ Khi xử lý một lượt đo qua `VitalAlertPipeline.evaluate()` và `AlertMan
   ]
 }
 ```
-- `risk_score`: Số nguyên `0–100`.
-- `risk_level`: `"LOW"` | `"MODERATE"` | `"HIGH"` | `"CRITICAL"`.
+- `anomaly_score` là điểm tổng hợp `0–100` của độ bất thường trong số đo, không phải xác suất nguy hiểm.
+- `attention_level` mô tả mức cần chú ý (`LOW`, `MODERATE`, `HIGH`, `VERY_HIGH`).
 
 #### Chi tiết `rule_result.findings[]` (Dữ liệu chi tiết từng chỉ số)
 
@@ -220,7 +222,7 @@ Mỗi phần tử trong mảng `findings`:
 | `room` | `string \| null` | Phòng/giường bệnh. |
 | `reading_id` | `string` | Mã lượt đo gây ra cảnh báo. |
 | `severity` | `string` | `"WARNING"` hoặc `"CRITICAL"`. |
-| `risk_score` | `number` | Điểm rủi ro `0–100`. |
+| `anomaly_score` | `number` | Điểm bất thường `0–100`. |
 | `status` | `string` | Trạng thái vòng đời: `"NOTIFIED"` → `"ACK"` → `"RESOLVED"`. |
 | `created_at` | `string` | Thời điểm tạo (ISO 8601). |
 | `ack_by` | `string \| null` | Người xác nhận đã tiếp nhận cảnh báo. |
@@ -229,6 +231,8 @@ Mỗi phần tử trong mảng `findings`:
 | `resolution_note` | `string` (tùy chọn) | Ghi chú xử lý khi resolve. |
 | `alerts` | `array` | Danh sách chỉ số bất thường (giống `health_check.alerts`). |
 | `caregiver_message` | `string` | Nội dung thông báo. |
+| `gemini_note` | `string` (tùy chọn) | Số đo được chọn sau khi kiểm tra với Lớp 1. |
+| `gemini_suggested_severity` | `string` (tùy chọn) | Mức đề xuất để điều dưỡng xem lại. |
 | `escalation` | `object` | Kế hoạch leo thang: `{ tier, target, escalate_after_minutes, next_tier_target }`. |
 
 ---
@@ -250,28 +254,21 @@ Khi chạy `node cli.mjs --serve`, server mặc định chạy tại `http://127
 
 ## 5. Tích hợp AI (Local AI + Gemini Cloud + Guardrails)
 
-Hệ thống kết hợp **Local AI** (`src/aiScoring.mjs`) và **Gemini Cloud** (`src/geminiAdvisor.mjs`) kèm lớp bảo vệ **Guardrails** (`src/guardrails.mjs`) theo luồng trong `src/pipeline.mjs`:
+Luồng đánh giá và hậu kiểm nằm trong `server/pipeline.ts`.
 
 ### 5.1. Khi nào AI được gọi & cơ chế Fallback
 
 - **Lớp 1 (`rules_only`)**: Nếu tất cả chỉ số đều bình thường (`rule_result.any_trigger === false`), hệ thống **không** gọi Gemini để tiết kiệm chi phí và độ trễ; `engine = "rules_only"`.
-- **Lớp 2 (`local_ai`)**: Luôn chạy để tính `local_risk` (`risk_score`, `risk_level`, `patterns`, `z_anomalies`, `insights`). Nếu tắt Gemini (`useGemini: false` / `--no-gemini`), dừng ở đây với `engine = "local_ai"`.
+- **Lớp 2 (`local_ai`)** tính `local_anomaly` từ ngưỡng, tổ hợp số đo và độ lệch so với các lượt trước.
 - **Lớp 3 (`gemini+guardrails`)**: Chỉ kích hoạt khi `rule_result.any_trigger === true`, `useGemini === true`, và có `GEMINI_API_KEY` (hoặc `GOOGLE_API_KEY`) hợp lệ.
-- **Fallback (`local_ai_fallback`)**: Nếu thiếu API key, key chưa cấu hình, hoặc gọi Gemini lỗi/timeout (20s, retry tối đa `max_retries`), hệ thống tự động dùng kết quả từ Lớp 1 + Local AI và ghi lý do vào `evaluation.ai_error`.
+- **Fallback (`local_ai_fallback`)** dùng kết quả tại chỗ khi Gemini lỗi, thiếu API key hoặc quá thời gian chờ 18 giây. Cảnh báo `CRITICAL` được tạo từ Lớp 1 trước khi Gemini bổ sung ghi chú.
 
-### 5.2. Dữ liệu gửi lên Gemini (`GeminiAdvisor.buildPayload`)
+### 5.2. Dữ liệu gửi lên Gemini (`buildGeminiPayload`)
 
-Để bảo vệ quyền riêng tư, `full_name` và `caregiver.phone` **không** được gửi ra ngoài. Payload gửi lên Gemini gồm:
+Gemini nhận số đo hiện tại, dữ liệu đo gần đây và kết quả của hai lớp tại chỗ.
 
 ```json
 {
-  "benh_nhan": {
-    "patient_id": "P001",
-    "tuoi": 78,
-    "gioi_tinh": "male",
-    "medical_notes": "Tiền sử tăng huyết áp, COPD nhẹ.",
-    "nguong_ca_nhan": { "...": "..." }
-  },
   "du_lieu_iot_hien_tai": {
     "reading_id": "R002",
     "timestamp": "2026-12-03T08:00:00.000Z",
@@ -279,24 +276,15 @@ Hệ thống kết hợp **Local AI** (`src/aiScoring.mjs`) và **Gemini Cloud**
   },
   "lich_su_gan_nhat": [ "...tối đa history_limit lượt đo gần nhất..." ],
   "ket_qua_lop_1": { "...rule_result..." },
-  "danh_gia_rui_ro_cuc_bo": { "...local_risk..." }
+  "bat_thuong_cuc_bo": { "...local_anomaly..." }
 }
 ```
 
 ### 5.3. Schema đầu ra của Gemini & Guardrails hậu kiểm
 
-Gemini được gọi với `temperature: 0.0`, `responseMimeType: "application/json"`, và bắt buộc trả về đúng `RESPONSE_SCHEMA`:
-- `is_exceeded` (`boolean`)
-- `overall_severity` (`"NORMAL" | "WARNING" | "CRITICAL"`)
-- `alerts` (`[{ metric_name, measured_value, allowed_range, status }]`)
-- `caregiver_message` (`string` — tiếng Việt, tối đa 3 câu, không nhắc họ tên bệnh nhân)
+Gemini trả JSON gồm `overall_severity` (mức đề xuất) và `highlight_metric_names` (tối đa ba mã chỉ số cần chú ý). Prompt giới hạn phản hồi ở dữ liệu đo và cấm chẩn đoán, suy đoán nguyên nhân, chấm điểm nguy cơ y khoa, đề xuất thuốc hoặc hướng xử trí.
 
-Sau khi Gemini trả về, `applyGuardrails()` (`src/guardrails.mjs`) thực hiện 5 kiểm tra tất định và ghi lại các can thiệp vào `evaluation.guardrails_applied`:
-1. **Không cho hạ mức nghiêm trọng**: `overall_severity` không thể thấp hơn mức của Lớp 1 / Local AI.
-2. **Loại bỏ chỉ số bịa đặt / `NORMAL`**: Bỏ các cảnh báo không có trong dữ liệu đo hoặc có trạng thái `NORMAL`.
-3. **Chuẩn hóa số liệu theo Lớp 1**: Ép `measured_value`, `allowed_range`, `status`, `is_exceeded` khớp với sự thật từ Lớp 1.
-4. **Bổ sung cảnh báo bị sót**: Tự thêm lại các chỉ số bất thường từ Lớp 1 nếu AI bỏ quên.
-5. **Đảm bảo `caregiver_message` không rỗng**: Nếu AI trả về rỗng, tự động fallback sang thông báo của Local AI.
+`applyGuardrails()` đối chiếu mã chỉ số với kết quả Lớp 1, bỏ mã không hợp lệ và bỏ văn bản tự do. Máy chủ dựng `gemini_note` từ nhãn và giá trị đã đo. Lớp 1 quyết định mức cảnh báo và tuyến leo thang. Dashboard hiển thị mức cao hơn do Gemini đưa ra dưới dạng gợi ý để điều dưỡng xem lại.
 
 ### 5.4. Các trường AI cần hiển thị trên Web Dashboard
 
@@ -309,4 +297,4 @@ Sau khi Gemini trả về, `applyGuardrails()` (`src/guardrails.mjs`) thực hi�
   - `ai_called`, `ai_latency_ms`, `usage`: Hiển thị có gọi Gemini hay không, độ trễ AI và token tiêu thụ.
   - `ai_error`: Hiển thị cảnh báo nhẹ/trạng thái fallback khi chưa có key hoặc mất kết nối Gemini.
   - `guardrails_applied`: Danh sách log các lần Guardrail chỉnh sửa câu trả lời của AI.
-  - `local_risk`: Hiển thị điểm rủi ro `risk_score` (0–100), `risk_level`, tổ hợp bệnh lý `patterns`, bất thường `z_anomalies` và dự báo `insights`.
+  - `local_anomaly` hiển thị `anomaly_score` (0–100), `attention_level`, tổ hợp số đo `patterns`, độ lệch `z_anomalies` và dự báo xu hướng `insights`.

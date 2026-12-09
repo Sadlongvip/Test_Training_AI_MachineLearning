@@ -1,4 +1,4 @@
-import type { Evaluation, InputReading, RiskLevel, SeverityLevel, EngineType } from '../src/types/clinical.ts';
+import type { Evaluation, InputReading, AttentionLevel, SeverityLevel, EngineType } from '../src/types/clinical.ts';
 import { clinicalStore } from './store.ts';
 
 export interface SimulationTrace {
@@ -12,8 +12,8 @@ export interface SimulationTrace {
     overall_severity: SeverityLevel;
   };
   layer2: {
-    risk_score: number;
-    risk_level: RiskLevel;
+    anomaly_score: number;
+    attention_level: AttentionLevel;
   };
   layer3: {
     triggered: boolean;
@@ -143,8 +143,8 @@ class VitalSimulator {
         overall_severity: evaluation.rule_result.overall_severity,
       },
       layer2: {
-        risk_score: evaluation.local_risk.risk_score,
-        risk_level: evaluation.local_risk.risk_level,
+        anomaly_score: evaluation.local_anomaly.anomaly_score,
+        attention_level: evaluation.local_anomaly.attention_level,
       },
       layer3: {
         triggered: evaluation.rule_result.any_trigger,
@@ -169,7 +169,7 @@ class VitalSimulator {
       : `skipped (engine=${trace.layer3.engine})`;
 
     console.log(
-      `[SIM] ${patientId} (${patientName}) | HR=${metrics.heart_rate_bpm} SpO2=${metrics.spo2_percent} BP=${metrics.systolic_bp_mmhg}/${metrics.diastolic_bp_mmhg} T=${metrics.temperature_c} | L1=${trace.layer1.overall_severity} (trigger=${trace.layer1.any_trigger}) -> L2=${trace.layer2.risk_score}/100 (${trace.layer2.risk_level}) -> L3=${l3Status}${alertTicket ? ` | ALERT=${alertTicket.alert_id}` : ''}`
+      `[SIM] ${patientId} (${patientName}) | HR=${metrics.heart_rate_bpm} SpO2=${metrics.spo2_percent} BP=${metrics.systolic_bp_mmhg}/${metrics.diastolic_bp_mmhg} T=${metrics.temperature_c} | L1=${trace.layer1.overall_severity} (trigger=${trace.layer1.any_trigger}) -> L2=${trace.layer2.anomaly_score}/100 (${trace.layer2.attention_level}) -> L3=${l3Status}${alertTicket ? ` | ALERT=${alertTicket.alert_id}` : ''}`
     );
 
     return trace;

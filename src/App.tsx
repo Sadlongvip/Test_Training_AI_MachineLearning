@@ -16,6 +16,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { ANOMALY_SCORE_DESCRIPTION } from './types/clinical.ts';
 import type {
   ClinicalState,
   ExaminationRecord,
@@ -167,13 +168,13 @@ export default function App() {
   };
 
   const getLatestSeverity = useCallback(
-    (patientId: string): { severity: SeverityLevel; riskScore: number } => {
+    (patientId: string): { severity: SeverityLevel; anomalyScore: number } => {
       const evals = state?.evaluations[patientId] ?? [];
-      if (evals.length === 0) return { severity: 'NORMAL', riskScore: 0 };
+      if (evals.length === 0) return { severity: 'NORMAL', anomalyScore: 0 };
       const last = evals[evals.length - 1];
       return {
         severity: last.health_check.overall_severity,
-        riskScore: last.local_risk.risk_score,
+        anomalyScore: last.local_anomaly.anomaly_score,
       };
     },
     [state]
@@ -502,7 +503,7 @@ export default function App() {
           </div>
         ) : (
           filteredPatients.map((p) => {
-            const { severity, riskScore } = getLatestSeverity(p.patient_id);
+            const { severity, anomalyScore } = getLatestSeverity(p.patient_id);
             const isSelected = mainView === 'patients' && selectedPatientId === p.patient_id;
             return (
               <button
@@ -529,7 +530,9 @@ export default function App() {
                   <span className="truncate font-mono-tabular">
                     {p.patient_id} · {p.room ?? 'Ngoại trú'}
                   </span>
-                  <span className="font-mono-tabular shrink-0">{riskScore}/100</span>
+                  <span className="font-mono-tabular shrink-0" title={ANOMALY_SCORE_DESCRIPTION}>
+                    Bất thường {anomalyScore}/100
+                  </span>
                 </div>
               </button>
             );

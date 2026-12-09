@@ -6,6 +6,7 @@ import type {
   Evaluation,
   ExaminationRecord,
   InputReading,
+  LocalAnomaly,
   Patient,
   PrescriptionMedication,
   PrescriptionRecord,
@@ -13,6 +14,8 @@ import type {
 } from '../src/types/clinical.ts';
 import {
   DEFAULT_MODEL,
+  buildLocalHealthCheck,
+  computeLocalAnomaly,
   createAlertTicketIfNeeded,
   evaluateReadingLocally,
   evaluateReadingWithGemini,
@@ -30,6 +33,49 @@ import {
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const STATE_FILE = path.resolve(DATA_DIR, 'clinical-state.json');
 
+function migrateLegacyAnomalyData(state: ClinicalState) {
+  for (const [patientId, evaluations] of Object.entries(state.evaluations)) {
+    state.evaluations[patientId] = evaluations.map((item) => {
+      const { local_risk: legacy, ...evaluation } = item as Evaluation & {
+        local_risk?: Pick<LocalAnomaly, 'z_anomalies'> & {
+          risk_score: number;
+          risk_level: LocalAnomaly['attention_level'] | 'CRITICAL';
+        };
+      };
+      if (!legacy) return item;
+
+      const localAnomaly = computeLocalAnomaly(evaluation.metrics, evaluation.rule_result, []);
+      localAnomaly.anomaly_score = legacy.risk_score;
+      localAnomaly.attention_level = legacy.risk_level === 'CRITICAL' ? 'VERY_HIGH' : legacy.risk_level;
+      localAnomaly.z_anomalies = legacy.z_anomalies;
+      return {
+        ...evaluation,
+        local_anomaly: localAnomaly,
+        health_check: buildLocalHealthCheck(evaluation.rule_result, localAnomaly),
+        ai_error: evaluation.ai_error ? 'Lượt đo đã lưu sử dụng kết quả tại chỗ.' : null,
+        guardrails_applied: evaluation.guardrails_applied.length > 0
+          ? ['Lượt đo đã lưu có can thiệp hậu kiểm.'] : [],
+      };
+    });
+  }
+
+  state.alerts = state.alerts.map((item) => {
+    const { risk_score: legacyScore, ...alert } = item as AlertTicket & { risk_score?: number };
+    if (legacyScore === undefined) return item;
+
+    const evaluation = state.evaluations[alert.patient_id]?.find(
+      (reading) => reading.reading_id === alert.reading_id && reading.timestamp === alert.created_at
+    );
+    return {
+      ...alert,
+      anomaly_score: legacyScore,
+      gemini_note: undefined,
+      caregiver_message: evaluation?.health_check.caregiver_message ??
+        'Xem chi tiết các số đo trong cảnh báo đã lưu.',
+    };
+  });
+}
+
 class ClinicalStore {
   private state: ClinicalState | null = null;
   private seqCounter = 100;
@@ -46,6 +92,7 @@ class ClinicalStore {
         const raw = fs.readFileSync(STATE_FILE, 'utf-8');
         const parsed = JSON.parse(raw) as ClinicalState;
         if (parsed && Array.isArray(parsed.patients) && parsed.patients.length > 0) {
+          migrateLegacyAnomalyData(parsed);
           parsed.config = {
             ...parsed.config,
             model: DEFAULT_MODEL,
@@ -216,7 +263,7 @@ class ClinicalStore {
       seqFallback: ++this.seqCounter,
     });
     const isCritical = localEvaluation.rule_result.overall_severity === 'CRITICAL';
-    const geminiParams = { patient, evaluation: localEvaluation, history, historyLimit: s.config.history_limit };
+    const geminiParams = { evaluation: localEvaluation, history, historyLimit: s.config.history_limit };
     const evaluation = s.config.use_gemini && !isCritical
       ? await evaluateReadingWithGemini(geminiParams)
       : localEvaluation;
@@ -239,9 +286,8 @@ class ClinicalStore {
     if (isCritical && alertTicket && s.config.use_gemini) {
       void evaluateReadingWithGemini({ ...geminiParams, history: history.slice(0, -1) })
         .then((result) => {
-          const note = result.health_check.caregiver_message;
-          if (!result.ai_called || note === evaluation.health_check.caregiver_message) return;
-          alertTicket.gemini_note = note;
+          if (!result.gemini_note) return;
+          alertTicket.gemini_note = result.gemini_note;
           this.persist();
         })
         .catch((err) => console.error(`Không thể bổ sung ghi chú Gemini cho ${alertTicket.alert_id}.`, err));

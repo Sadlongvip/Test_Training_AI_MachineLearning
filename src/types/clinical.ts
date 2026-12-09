@@ -1,5 +1,7 @@
 export type SeverityLevel = 'NORMAL' | 'WARNING' | 'CRITICAL' | 'UNKNOWN_THRESHOLD';
-export type RiskLevel = 'LOW' | 'MODERATE' | 'HIGH' | 'CRITICAL';
+export type AttentionLevel = 'LOW' | 'MODERATE' | 'HIGH' | 'VERY_HIGH';
+export const ANOMALY_SCORE_DESCRIPTION =
+  'Điểm 0–100 tóm tắt mức bất thường của số đo, không phải xác suất nguy hiểm.';
 export type EngineType = 'rules_only' | 'local_ai' | 'local_ai_fallback' | 'gemini+guardrails';
 export type AlertStatus = 'NOTIFIED' | 'ACK' | 'RESOLVED';
 export type VisitType = 'OUTPATIENT' | 'INPATIENT_ROUND' | 'EMERGENCY' | 'TELECONSULT';
@@ -63,7 +65,7 @@ export interface RuleResult {
   findings: RuleFinding[];
 }
 
-export interface RiskPattern {
+export interface AnomalyPattern {
   code: string;
   description: string;
   bonus: number;
@@ -77,10 +79,10 @@ export interface ZAnomaly {
   measured_value: number;
 }
 
-export interface LocalRisk {
-  risk_score: number;
-  risk_level: RiskLevel;
-  patterns: RiskPattern[];
+export interface LocalAnomaly {
+  anomaly_score: number;
+  attention_level: AttentionLevel;
+  patterns: AnomalyPattern[];
   z_anomalies: ZAnomaly[];
   insights: string[];
 }
@@ -112,8 +114,9 @@ export interface Evaluation {
   timestamp: string;
   metrics: Record<string, number>;
   rule_result: RuleResult;
-  local_risk: LocalRisk;
+  local_anomaly: LocalAnomaly;
   health_check: HealthCheck;
+  gemini_note?: string;
   gemini_suggested_severity?: SeverityLevel;
   engine: EngineType;
   model: string | null;
@@ -139,7 +142,7 @@ export interface AlertTicket {
   room: string | null;
   reading_id: string;
   severity: 'WARNING' | 'CRITICAL';
-  risk_score: number;
+  anomaly_score: number;
   status: AlertStatus;
   created_at: string;
   ack_by: string | null;
