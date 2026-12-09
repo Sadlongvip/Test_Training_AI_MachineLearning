@@ -262,23 +262,18 @@ Luồng đánh giá và hậu kiểm nằm trong `server/pipeline.ts`.
 
 - **Lớp 1 (`rules_only`)**: Nếu tất cả chỉ số đều bình thường (`rule_result.any_trigger === false`), hệ thống **không** gọi Gemini để tiết kiệm chi phí và độ trễ; `engine = "rules_only"`.
 - **Lớp 2 (`local_ai`)** tính `local_anomaly` từ ngưỡng, tổ hợp số đo và độ lệch so với các lượt trước.
-- **Lớp 3 (`gemini+guardrails`)**: Chỉ kích hoạt khi `rule_result.any_trigger === true`, `useGemini === true`, và có `GEMINI_API_KEY` (hoặc `GOOGLE_API_KEY`) hợp lệ.
+- **Lớp 3 (`gemini+guardrails`)** chỉ áp dụng cho số đo mô phỏng do máy chủ tạo độc lập hoặc phát lại từ dữ liệu mẫu. Mỗi lần khởi động, Gemini mặc định tắt. Yêu cầu còn cần lớp 1 ghi nhận dấu hiệu cần xem xét và máy chủ có `GEMINI_API_KEY` hoặc `GOOGLE_API_KEY`.
 - **Fallback (`local_ai_fallback`)** dùng kết quả tại chỗ khi Gemini lỗi, thiếu API key hoặc quá thời gian chờ 18 giây. Cảnh báo `CRITICAL` được tạo từ Lớp 1 trước khi Gemini bổ sung ghi chú.
 
-### 5.2. Dữ liệu gửi lên Gemini (`buildGeminiPayload`)
+### 5.2. Giới hạn quyền riêng tư của tích hợp Gemini
 
-Gemini nhận số đo hiện tại, dữ liệu đo gần đây và kết quả của hai lớp tại chỗ.
+Số đo sinh tồn và bệnh sử là dữ liệu nhạy cảm. Bỏ tên và số điện thoại vẫn có thể để lại thông tin có khả năng liên kết với bệnh nhân. Vì vậy phạm vi thử nghiệm Gemini Cloud giới hạn ở dữ liệu mô phỏng độc lập với hồ sơ và lịch sử đo thật. Số đo từ API, biểu mẫu, ESP32 và kịch bản mô phỏng dựa trên ngưỡng của bệnh nhân đều được đánh giá tại chỗ. Giới hạn này áp dụng ngay cả khi Gemini đang bật.
+
+`buildGeminiPayload` chỉ gửi giá trị số của các chỉ số mô phỏng được cho phép ở lượt hiện tại. Tuổi, giới, `patient_id`, `medical_notes`, mã lượt đo, dấu thời gian, lịch sử và kết quả đánh giá theo ngưỡng riêng được giữ tại máy chủ.
 
 ```json
 {
-  "du_lieu_iot_hien_tai": {
-    "reading_id": "R002",
-    "timestamp": "2026-12-03T08:00:00.000Z",
-    "metrics": { "heart_rate_bpm": 112, "spo2_percent": 89 }
-  },
-  "lich_su_gan_nhat": [ "...tối đa history_limit lượt đo gần nhất..." ],
-  "ket_qua_lop_1": { "...rule_result..." },
-  "bat_thuong_cuc_bo": { "...local_anomaly..." }
+  "simulated_metrics": { "heart_rate_bpm": 112, "spo2_percent": 89 }
 }
 ```
 

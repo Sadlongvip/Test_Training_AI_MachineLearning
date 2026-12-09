@@ -556,6 +556,7 @@ export default function App() {
               {state.config.use_gemini ? 'Đang bật' : 'Đã tắt'}
             </button>
           </div>
+          <p className="text-slate-600">Gemini chỉ dùng số đo mô phỏng do máy chủ tạo độc lập.</p>
           <div className="text-[11px] text-slate-500 font-mono-tabular truncate">
             {state.config.model} · {state.config.gemini_available ? 'API sẵn sàng' : 'Local AI Fallback'}
           </div>

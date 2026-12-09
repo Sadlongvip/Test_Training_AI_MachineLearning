@@ -19,7 +19,7 @@ import {
   computeLocalAnomaly,
   createAlertTicketIfNeeded,
   evaluateReadingLocally,
-  evaluateReadingWithGemini,
+  evaluateSimulatedReadingWithGemini,
   isGeminiAvailable,
 } from './pipeline.ts';
 import { MONITORING_CONFIG } from './monitoringConfig.ts';
@@ -34,6 +34,16 @@ import {
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const STATE_FILE = path.resolve(DATA_DIR, 'clinical-state.json');
+
+function createDefaultConfig(): ClinicalState['config'] {
+  return {
+    model: DEFAULT_MODEL,
+    gemini_available: isGeminiAvailable(),
+    // Cloud analysis requires a fresh opt-in after each server start.
+    use_gemini: false,
+    cooldown_minutes: MONITORING_CONFIG.alerts.cooldown_minutes,
+  };
+}
 
 function migrateLegacyAnomalyData(state: ClinicalState) {
   for (const [patientId, evaluations] of Object.entries(state.evaluations)) {
@@ -95,12 +105,7 @@ class ClinicalStore {
         const parsed = JSON.parse(raw) as ClinicalState;
         if (parsed && Array.isArray(parsed.patients) && parsed.patients.length > 0) {
           migrateLegacyAnomalyData(parsed);
-          parsed.config = {
-            ...parsed.config,
-            model: DEFAULT_MODEL,
-            gemini_available: isGeminiAvailable(),
-            cooldown_minutes: MONITORING_CONFIG.alerts.cooldown_minutes,
-          };
+          parsed.config = createDefaultConfig();
           this.state = parsed;
           return this.state;
         }
@@ -116,13 +121,7 @@ class ClinicalStore {
       alerts: [],
       examinations: structuredClone(SEED_EXAMINATIONS),
       prescriptions: structuredClone(SEED_PRESCRIPTIONS),
-      config: {
-        model: DEFAULT_MODEL,
-        gemini_available: isGeminiAvailable(),
-        use_gemini: true,
-        cooldown_minutes: MONITORING_CONFIG.alerts.cooldown_minutes,
-        history_limit: 5,
-      },
+      config: createDefaultConfig(),
     };
 
     for (const p of initialState.patients) {
@@ -244,7 +243,16 @@ class ClinicalStore {
     return patient;
   }
 
-  async ingestReading(rawReading: InputReading): Promise<{
+  ingestReading(rawReading: InputReading) {
+    return this.processReading(rawReading, false);
+  }
+
+  // Only call with synthetic measurements generated independently of patient data.
+  ingestSimulatedReading(rawReading: InputReading) {
+    return this.processReading(rawReading, true);
+  }
+
+  private async processReading(rawReading: InputReading, isSynthetic: boolean): Promise<{
     evaluation: Evaluation;
     alertTicket: AlertTicket | null;
     suppressedByCooldown: boolean;
@@ -266,9 +274,9 @@ class ClinicalStore {
       seqFallback: ++this.seqCounter,
     });
     const isCritical = localEvaluation.rule_result.overall_severity === 'CRITICAL';
-    const geminiParams = { evaluation: localEvaluation, history, historyLimit: s.config.history_limit };
-    const evaluation = s.config.use_gemini && !isCritical
-      ? await evaluateReadingWithGemini(geminiParams)
+    const useGemini = isSynthetic && s.config.use_gemini;
+    const evaluation = useGemini && !isCritical
+      ? await evaluateSimulatedReadingWithGemini(localEvaluation)
       : localEvaluation;
 
     history.push(evaluation);
@@ -286,8 +294,8 @@ class ClinicalStore {
     }
     this.persist();
 
-    if (isCritical && alertTicket && s.config.use_gemini) {
-      void evaluateReadingWithGemini({ ...geminiParams, history: history.slice(0, -1) })
+    if (isCritical && alertTicket && useGemini) {
+      void evaluateSimulatedReadingWithGemini(localEvaluation)
         .then((result) => {
           if (!result.gemini_note) return;
           alertTicket.gemini_note = result.gemini_note;
@@ -303,7 +311,7 @@ class ClinicalStore {
     const batch = source === 'csv' ? REPLAY_CSV_BATCH : REPLAY_JSON_BATCH;
     let count = 0;
     for (const item of batch) {
-      await this.ingestReading({
+      await this.ingestSimulatedReading({
         ...item,
         timestamp: new Date().toISOString(),
         reading_id: `${item.reading_id}_${Date.now().toString().slice(-4)}`,

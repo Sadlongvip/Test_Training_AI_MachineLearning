@@ -376,29 +376,15 @@ export function buildLocalHealthCheck(
   };
 }
 
-// Layer 3: Privacy-Masked Gemini Payload & Deterministic Guardrails
-export function buildGeminiPayload(
-  reading: { reading_id: string; timestamp: string; metrics: Record<string, number> },
-  history: Evaluation[],
-  ruleResult: RuleResult,
-  localAnomaly: LocalAnomaly,
-  historyLimit = 5
-) {
-  return {
-    du_lieu_iot_hien_tai: {
-      reading_id: reading.reading_id,
-      timestamp: reading.timestamp,
-      metrics: reading.metrics,
-    },
-    lich_su_gan_nhat: history.slice(-historyLimit).map((h) => ({
-      reading_id: h.reading_id,
-      timestamp: h.timestamp,
-      metrics: h.metrics,
-      overall_severity: h.health_check.overall_severity,
-    })),
-    ket_qua_lop_1: ruleResult,
-    bat_thuong_cuc_bo: localAnomaly,
-  };
+// Layer 3 receives only allowlisted synthetic measurements. Rule outputs can
+// contain patient-specific labels or thresholds and stay on the server.
+function buildGeminiPayload(metrics: Record<string, number>) {
+  const metricNames = ['heart_rate_bpm', 'spo2_percent', 'systolic_bp_mmhg', 'diastolic_bp_mmhg', 'temperature_c'];
+  const syntheticMetrics: Record<string, number> = {};
+  for (const metric of metricNames) {
+    if (Number.isFinite(metrics[metric])) syntheticMetrics[metric] = metrics[metric];
+  }
+  return { simulated_metrics: syntheticMetrics };
 }
 
 export function applyGuardrails(
@@ -504,13 +490,8 @@ export function evaluateReadingLocally(params: {
   };
 }
 
-export async function evaluateReadingWithGemini(params: {
-  evaluation: Evaluation;
-  history: Evaluation[];
-  historyLimit: number;
-}): Promise<Evaluation> {
-  const { evaluation, history, historyLimit } = params;
-  const { rule_result: ruleResult, local_anomaly: localAnomaly } = evaluation;
+export async function evaluateSimulatedReadingWithGemini(evaluation: Evaluation): Promise<Evaluation> {
+  const { rule_result: ruleResult } = evaluation;
   if (!ruleResult.any_trigger) return { ...evaluation, model: DEFAULT_MODEL };
 
   const ai = getAiClient();
@@ -523,7 +504,8 @@ export async function evaluateReadingWithGemini(params: {
     };
   }
 
-  const payload = buildGeminiPayload(evaluation, history, ruleResult, localAnomaly, historyLimit);
+  const payload = buildGeminiPayload(evaluation.metrics);
+  if (Object.keys(payload.simulated_metrics).length === 0) return evaluation;
   const aiStart = Date.now();
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 18000);
@@ -534,8 +516,8 @@ export async function evaluateReadingWithGemini(params: {
       config: {
         abortSignal: controller.signal,
         systemInstruction:
-          'Chỉ phân tích số đo sinh tồn đã cung cấp. Không chẩn đoán bệnh, suy đoán nguyên nhân, chấm điểm nguy cơ y khoa, đề xuất thuốc hoặc hướng xử trí. ' +
-          'Chỉ trả JSON gồm overall_severity là mức đề xuất để điều dưỡng xem lại và highlight_metric_names là tối đa 3 mã chỉ số Lớp 1 ghi nhận vượt ngưỡng hoặc có xu hướng vượt ngưỡng. Không thêm văn bản tự do.',
+          'Chỉ phân tích số đo sinh tồn mô phỏng đã cung cấp. Không chẩn đoán bệnh, suy đoán nguyên nhân, chấm điểm nguy cơ y khoa, đề xuất thuốc hoặc hướng xử trí. ' +
+          'Chỉ trả JSON gồm overall_severity là mức đề xuất để điều dưỡng xem lại và highlight_metric_names là tối đa 3 mã chỉ số đáng chú ý có trong đầu vào. Không thêm văn bản tự do.',
         responseMimeType: 'application/json',
         thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         responseSchema: {

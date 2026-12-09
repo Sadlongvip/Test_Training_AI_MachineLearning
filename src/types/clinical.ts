@@ -222,7 +222,6 @@ export interface SystemConfig {
   gemini_available: boolean;
   use_gemini: boolean;
   cooldown_minutes: number;
-  history_limit: number;
 }
 
 export interface ClinicalState {

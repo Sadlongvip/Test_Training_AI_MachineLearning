@@ -9,13 +9,13 @@ VitalCare là bản mẫu web theo dõi chỉ số sinh tồn theo từng bệnh
 1. **Nhận lượt đo.** Máy chủ Express nhận JSON qua `POST /api/readings`. Lượt đo gồm mã bệnh nhân và các số đo như nhịp tim, SpO₂, huyết áp và nhiệt độ. Bộ mô phỏng trên máy chủ cũng đưa dữ liệu qua luồng xử lý này.
 2. **Lớp 1 — Kiểm tra ngưỡng.** Máy chủ chuẩn hóa số đo, đối chiếu với ngưỡng trong hồ sơ bệnh nhân và kiểm tra xu hướng tiệm cận ngưỡng. Lớp 1 quyết định mức cảnh báo và tuyến leo thang. Hệ thống chống cảnh báo lặp theo thời gian cấu hình và cho phép tạo cảnh báo mới khi mức tăng từ `WARNING` lên `CRITICAL`.
 3. **Lớp 2 — Tóm tắt bất thường tại chỗ.** Máy chủ tính `anomaly_score` từ 0 đến 100, xác định mức cần chú ý và hiển thị các tổ hợp số đo như SpO₂ thấp đồng thời nhịp tim cao. Điểm này tóm tắt độ bất thường của lượt đo, không phải xác suất nguy hiểm.
-4. **Lớp 3 — Gemini và hậu kiểm.** Khi Gemini được bật, có API key và lớp 1 ghi nhận dấu hiệu cần xem xét, máy chủ có thể gọi Gemini để bổ sung thông tin. Với cảnh báo `CRITICAL`, máy chủ tạo, lưu và trả cảnh báo trước khi nhận kết quả Gemini. Ghi chú hợp lệ được bổ sung vào cảnh báo sau đó.
+4. **Lớp 3 — Gemini và hậu kiểm.** Gemini tắt mặc định ở mỗi lần khởi động. Sau khi bật và cấu hình API key, chỉ các lượt mô phỏng do máy chủ tạo độc lập mới đủ điều kiện gọi Gemini khi lớp 1 ghi nhận dấu hiệu cần xem xét. Với cảnh báo `CRITICAL`, máy chủ tạo, lưu và trả cảnh báo ngay. Ghi chú hợp lệ được bổ sung sau nếu lượt đo đủ điều kiện gọi Gemini.
 
 Dashboard React cập nhật qua `GET /api/state`. Máy chủ lưu hồ sơ, lượt đo, cảnh báo, lịch sử khám và đơn thuốc vào `data/clinical-state.json`. Khi khởi tạo dữ liệu mới, máy chủ dùng các hồ sơ và lượt đo mẫu trong `server/seedData.ts`.
 
 ## Agent AI Gemini làm gì?
 
-Máy chủ gọi Agent Gemini trên đám mây qua Google Gen AI SDK với model `gemini-4-hydrogen`. Gemini nhận lượt đo hiện tại, một số lượt đo gần đây và kết quả của hai lớp tại chỗ. Payload loại bỏ thông tin hồ sơ như họ tên, số điện thoại và ghi chú bệnh sử. [Tài liệu model của Google](https://aistudio.google.com/docs/models/gemini-4-hydrogen)
+Máy chủ gọi Agent Gemini trên đám mây qua Google Gen AI SDK với model `gemini-4-hydrogen`. Payload chỉ chứa các giá trị số mô phỏng của lượt hiện tại, gồm nhịp tim, SpO₂, huyết áp và nhiệt độ. Hồ sơ bệnh nhân, tuổi, giới, bệnh sử, mã định danh và lịch sử đo được xử lý tại chỗ. [Tài liệu model của Google](https://aistudio.google.com/docs/models/gemini-4-hydrogen)
 
 - Gemini có thể chọn tối đa ba mã chỉ số để nhấn mạnh. Máy chủ lọc các mã theo kết quả lớp 1 và dựng ghi chú từ nhãn, giá trị và đơn vị đo. Văn bản tự do từ mô hình bị loại bỏ.
 - Khi Gemini đề xuất mức cao hơn lớp 1, dashboard hiển thị **“AI đề xuất – cần điều dưỡng xem lại”**. Mức cảnh báo và tuyến leo thang vẫn lấy từ lớp 1.
@@ -66,7 +66,7 @@ npm run dev
 
 Mở [dashboard](http://localhost:3000). Chọn **Mô phỏng IoT & AI**, chọn bệnh nhân mẫu và gửi một lượt đo bất thường. Mở hàng đợi cảnh báo để xem kết quả, tiếp nhận hoặc đóng cảnh báo. Bộ mô phỏng tự động chạy khi máy chủ khởi động và có thể tạm dừng bằng nút **Tự động** trên dashboard.
 
-Mở [API kiểm tra trạng thái](http://localhost:3000/api/health) để xem `model` và `gemini_available`. Giá trị `true` nghĩa là máy chủ đã nhận khóa theo kiểm tra cục bộ. Để kiểm tra yêu cầu thực tế, bật Gemini, gửi lượt đo `WARNING` và xem `engine` cùng `ai_error` trong màn hình mô phỏng. `gemini+guardrails` cho biết máy chủ đã nhận và hậu kiểm phản hồi Gemini.
+Mở [API kiểm tra trạng thái](http://localhost:3000/api/health) để xem `model` và `gemini_available`. Giá trị `true` nghĩa là máy chủ đã nhận khóa theo kiểm tra cục bộ. Để kiểm tra Gemini, bật **Gemini Lớp 3** rồi dùng **Giả lập bất thường** hoặc phát lại dữ liệu mẫu JSON/CSV. Các lượt gửi từ biểu mẫu và **Payload ESP32 JSON** đi qua hai lớp tại chỗ, kể cả khi Gemini đang bật.
 
 | Lệnh | Mục đích |
 | --- | --- |
