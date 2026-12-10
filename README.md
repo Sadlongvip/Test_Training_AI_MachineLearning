@@ -9,7 +9,7 @@ ANACARE là bản mẫu web theo dõi sinh tồn tại cơ sở chăm sóc ngư�
 1. **Nhận lượt đo.** Máy chủ Express nhận JSON qua `POST /api/readings`. Lượt đo gồm mã bệnh nhân và các số đo như nhịp tim, SpO₂, huyết áp và nhiệt độ. Bộ mô phỏng trên máy chủ cũng đưa dữ liệu qua luồng xử lý này.
 2. **Lớp 1 — Kiểm tra ngưỡng.** Máy chủ chuẩn hóa số đo, đối chiếu với ngưỡng trong hồ sơ bệnh nhân và kiểm tra xu hướng tiệm cận ngưỡng. Lớp 1 quyết định mức cảnh báo và tuyến leo thang. Hệ thống chống cảnh báo lặp theo thời gian cấu hình và cho phép tạo cảnh báo mới khi mức tăng từ `WARNING` lên `CRITICAL`.
 3. **Lớp 2 — Tóm tắt bất thường tại chỗ.** Máy chủ tính `anomaly_score` từ 0 đến 100, xác định mức cần chú ý và hiển thị các tổ hợp số đo như SpO₂ thấp đồng thời nhịp tim cao. Điểm này tóm tắt độ bất thường của lượt đo, không phải xác suất nguy hiểm.
-4. **Lớp 3 — Gemini và hậu kiểm.** Gemini tắt mặc định ở mỗi lần khởi động. Sau khi bật và cấu hình API key, chỉ các lượt mô phỏng do máy chủ tạo độc lập mới đủ điều kiện gọi Gemini khi lớp 1 ghi nhận dấu hiệu cần xem xét. Với cảnh báo `CRITICAL`, máy chủ tạo, lưu và trả cảnh báo ngay. Ghi chú hợp lệ được bổ sung sau nếu lượt đo đủ điều kiện gọi Gemini.
+4. **Lớp 3 — Gemini và hậu kiểm.** Gemini tắt mặc định ở mỗi lần khởi động. Khi bật Gemini, máy chủ chỉ gọi dịch vụ cho lượt mô phỏng độc lập đã tạo ticket Lớp 1. Máy chủ tạo và lưu ticket `WARNING` hoặc `CRITICAL` trước khi gọi Gemini ở nền. Phản hồi hợp lệ chỉ bổ sung ghi chú và gợi ý để điều dưỡng xem lại.
 
 Dashboard React cập nhật qua `GET /api/state`. Máy chủ lưu hồ sơ, lượt đo và cảnh báo vào `data/clinical-state.json`. Tệp runtime nằm ngoài Git. Khi tệp chưa tồn tại, máy chủ tạo hồ sơ và lượt đo mẫu. Khi đọc dữ liệu cũ còn phần EMR, máy chủ lưu bản gốc vào `data/clinical-state.json.pre-anacare.bak` trước khi trả trạng thái theo cấu trúc mới.
 
@@ -83,6 +83,7 @@ Mở [API kiểm tra trạng thái](http://localhost:3000/api/health) để xem 
 | --- | --- |
 | `npm run dev` | Chạy Express và Vite để phát triển web lẫn API. |
 | `npm run lint` | Kiểm tra kiểu TypeScript. |
+| `npm test` | Kiểm thử cảnh báo Lớp 1 và các tình huống Gemini bằng client giả lập. |
 | `npm run build` | Tạo bản dựng frontend trong `dist/`. |
 
 ## Cấu hình và cấu trúc mã nguồn

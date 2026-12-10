@@ -1,5 +1,5 @@
 import type { InputReading, AttentionLevel, SeverityLevel, EngineType } from '../src/types/clinical.ts';
-import { clinicalStore } from './store.ts';
+import { ClinicalStore, clinicalStore } from './store.ts';
 
 export interface SimulationTrace {
   reading_id: string;
@@ -71,7 +71,7 @@ function buildRandomWalkMetrics(previousSyntheticMetrics?: Record<string, number
   };
 }
 
-class VitalSimulator {
+export class VitalSimulator {
   private timer: NodeJS.Timeout | null = null;
   private running = false;
   private intervalMs = 4000;
@@ -80,6 +80,8 @@ class VitalSimulator {
   private totalGenerated = 0;
   private traces: SimulationTrace[] = [];
   private syntheticBaselines = new Map<string, Record<string, number>>();
+
+  constructor(private readonly store: ClinicalStore = clinicalStore) {}
 
   getStatus(): SimulationStatus {
     return {
@@ -130,8 +132,8 @@ class VitalSimulator {
       metrics,
     };
     const { evaluation, alertTicket } = await (isSynthetic
-      ? clinicalStore.ingestSimulatedReading(reading)
-      : clinicalStore.ingestReading(reading));
+      ? this.store.ingestSimulatedReading(reading)
+      : this.store.ingestReading(reading));
     if (isSynthetic) this.syntheticBaselines.set(patientId, metrics);
     this.lastTickAt = evaluation.timestamp;
     this.totalGenerated += 1;
@@ -150,12 +152,14 @@ class VitalSimulator {
         anomaly_score: evaluation.local_anomaly.anomaly_score,
         attention_level: evaluation.local_anomaly.attention_level,
       },
-      layer3: {
-        triggered: evaluation.rule_result.any_trigger,
-        ai_called: evaluation.ai_called,
-        engine: evaluation.engine,
-        ai_error: evaluation.ai_error,
-        guardrails_applied: evaluation.guardrails_applied,
+      get layer3() {
+        return {
+          triggered: Boolean(alertTicket),
+          ai_called: evaluation.ai_called,
+          engine: evaluation.engine,
+          ai_error: evaluation.ai_error,
+          guardrails_applied: evaluation.guardrails_applied,
+        };
       },
       alert_created: Boolean(alertTicket),
       overall_severity: evaluation.health_check.overall_severity,
@@ -166,14 +170,8 @@ class VitalSimulator {
       this.traces.length = 15;
     }
 
-    const l3Status = trace.layer3.ai_called
-      ? `called (engine=${trace.layer3.engine})`
-      : trace.layer3.triggered
-      ? `fallback (engine=${trace.layer3.engine})`
-      : `skipped (engine=${trace.layer3.engine})`;
-
     console.log(
-      `[SIM] ${patientId} (${patientName}) | HR=${metrics.heart_rate_bpm} SpO2=${metrics.spo2_percent} BP=${metrics.systolic_bp_mmhg}/${metrics.diastolic_bp_mmhg} T=${metrics.temperature_c} | L1=${trace.layer1.overall_severity} (trigger=${trace.layer1.any_trigger}) -> L2=${trace.layer2.anomaly_score}/100 (${trace.layer2.attention_level}) -> L3=${l3Status}${alertTicket ? ` | ALERT=${alertTicket.alert_id}` : ''}`
+      `[SIM] ${patientId} (${patientName}) | HR=${metrics.heart_rate_bpm} SpO2=${metrics.spo2_percent} BP=${metrics.systolic_bp_mmhg}/${metrics.diastolic_bp_mmhg} T=${metrics.temperature_c} | L1=${trace.layer1.overall_severity} (trigger=${trace.layer1.any_trigger}) -> L2=${trace.layer2.anomaly_score}/100 (${trace.layer2.attention_level}) -> L3=${trace.layer3.engine}${alertTicket ? ` | ALERT=${alertTicket.alert_id}` : ''}`
     );
 
     return trace;
@@ -184,7 +182,7 @@ class VitalSimulator {
     this.tickInFlight = true;
     const batchTraces: SimulationTrace[] = [];
     try {
-      const state = await clinicalStore.getState();
+      const state = await this.store.getState();
       if (state.patients.length === 0) return [];
 
       for (const patient of state.patients) {
@@ -209,7 +207,7 @@ class VitalSimulator {
   }
 
   async triggerAbnormal(patientId?: string): Promise<SimulationTrace> {
-    const state = await clinicalStore.getState();
+    const state = await this.store.getState();
     const patient =
       (patientId ? state.patients.find((p) => p.patient_id === patientId) : null) ??
       state.patients[0];
@@ -243,7 +241,7 @@ class VitalSimulator {
   }
 
   async triggerNormal(patientId?: string): Promise<SimulationTrace> {
-    const state = await clinicalStore.getState();
+    const state = await this.store.getState();
     const patient =
       (patientId ? state.patients.find((p) => p.patient_id === patientId) : null) ??
       state.patients[0];
