@@ -83,8 +83,16 @@ Mở [API kiểm tra trạng thái](http://localhost:3000/api/health) để xem 
 | --- | --- |
 | `npm run dev` | Chạy Express và Vite để phát triển web lẫn API. |
 | `npm run lint` | Kiểm tra kiểu TypeScript. |
-| `npm test` | Kiểm thử cảnh báo Lớp 1 và các tình huống Gemini bằng client giả lập. |
+| `npm test` | Kiểm thử cảnh báo Lớp 1, các tình huống Gemini và bộ dữ liệu sinh tồn giả lập. |
 | `npm run build` | Tạo bản dựng frontend trong `dist/`. |
+
+## Bộ dữ liệu sinh tồn giả lập có nhãn
+
+```sh
+npm run generate:dataset
+```
+
+Lệnh này tạo lại [readings.csv](datasets/synthetic-vitals-v1/readings.csv) từ seed và tham số trong [scenarios.json](datasets/synthetic-vitals-v1/scenarios.json). Bộ dữ liệu gồm 21.504 lượt đo của 32 cư dân ảo trong 7 ngày, có nhãn theo kịch bản sinh hoạt, bất thường sức khỏe và lỗi dữ liệu. Xem [protocol chấm điểm](datasets/synthetic-vitals-v1/PROTOCOL.md) để phát lại dữ liệu và so sánh các phương pháp trên cùng tập lượt đo.
 
 ## Cấu hình và cấu trúc mã nguồn
 
