@@ -12,6 +12,8 @@ import { ANOMALY_SCORE_DESCRIPTION } from '../types/clinical.ts';
 import type { Evaluation, Patient } from '../types/clinical.ts';
 import {
   engineLabel,
+  healthCheckSeverityLabel,
+  isHealthCheckIncomplete,
   formatDateTime,
   formatShortTime,
   attentionLevelLabel,
@@ -74,23 +76,25 @@ export function VitalsOverviewTab({
   const anomaly = latest.local_anomaly;
   const attentionStyle = ATTENTION_STYLES[anomaly.attention_level];
   const hc = latest.health_check;
+  const incomplete = isHealthCheckIncomplete(hc);
+  const severityTone = incomplete ? 'UNKNOWN_THRESHOLD' : hc.overall_severity;
 
   return (
     <div className="space-y-6">
       {/* Top Clinical Assessment & AI Evaluation Summary */}
       <div
-        className={`border rounded-lg p-5 ${severitySurfaceStyle(hc.overall_severity)}`}
+        className={`border rounded-lg p-5 ${severitySurfaceStyle(severityTone)}`}
       >
         <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
           <div className="space-y-2 flex-1">
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-              <span className={`font-semibold inline-flex items-center gap-1.5 ${severityTextColor(hc.overall_severity)}`}>
-                {hc.overall_severity === 'CRITICAL' || hc.overall_severity === 'WARNING' ? (
+              <span className={`font-semibold inline-flex items-center gap-1.5 ${severityTextColor(severityTone)}`}>
+                {incomplete || hc.is_exceeded ? (
                   <AlertTriangle className="w-4 h-4 shrink-0" />
                 ) : (
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
                 )}
-                {severityLabel(hc.overall_severity)}
+                {healthCheckSeverityLabel(hc)}
               </span>
               <span aria-hidden="true">·</span>
               <span className="font-mono-tabular">Lượt đo {latest.reading_id}</span>
@@ -108,7 +112,7 @@ export function VitalsOverviewTab({
               {hc.caregiver_message}
             </p>
             <GeminiSeveritySuggestion severity={latest.gemini_suggested_severity} />
-            {latest.gemini_note && <p className="text-sm text-slate-600">{latest.gemini_note}</p>}
+            {latest.gemini_note && <p className="text-sm text-slate-600"><strong>AI – cần điều dưỡng xem lại</strong> · {latest.gemini_note}</p>}
 
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 pt-1">
               <span>Nguồn phân tích: <strong className="font-medium text-slate-700">{engineLabel(latest.engine)}</strong></span>
@@ -139,7 +143,7 @@ export function VitalsOverviewTab({
             {/* 3-Layer Pipeline Trace */}
             <div className="flex flex-wrap items-center gap-2 pt-2 text-[11px]">
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/80 border border-slate-200 text-slate-700">
-                <strong>Lớp 1 (Ngưỡng):</strong> {severityLabel(latest.rule_result.overall_severity)}
+                <strong>Lớp 1 (Ngưỡng):</strong> {healthCheckSeverityLabel(hc)}
                 {latest.rule_result.any_trigger ? ' · Kích hoạt' : ' · Không kích hoạt'}
               </span>
               <span className="text-slate-400" aria-hidden="true">→</span>
@@ -151,7 +155,7 @@ export function VitalsOverviewTab({
                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border ${
                   latest.ai_called
                     ? 'bg-teal-50 border-teal-200 text-teal-800'
-                    : latest.rule_result.any_trigger
+                    : latest.ai_error
                     ? 'bg-amber-50 border-amber-200 text-amber-800'
                     : 'bg-white/80 border-slate-200 text-slate-600'
                 }`}
@@ -159,9 +163,11 @@ export function VitalsOverviewTab({
                 <strong>Lớp 3 (Gemini):</strong>{' '}
                 {latest.ai_called
                   ? 'Đã gọi Gemini + Guardrails'
-                  : latest.rule_result.any_trigger
+                  : latest.ai_error
                   ? 'Fallback Local AI'
-                  : 'Bỏ qua (Lớp 1 bình thường)'}
+                  : latest.ai_pending
+                  ? 'Đang chờ phản hồi'
+                  : 'Không gọi Gemini'}
               </span>
             </div>
           </div>
@@ -433,8 +439,11 @@ export function VitalsOverviewTab({
                   <td className="py-2.5 px-4 text-slate-600 whitespace-nowrap">
                     {engineLabel(ev.engine)}
                   </td>
-                  <td className={`py-2.5 px-4 font-semibold whitespace-nowrap ${severityTextColor(ev.health_check.overall_severity)}`}>
-                    {severityLabel(ev.health_check.overall_severity)}
+                  <td className={`py-2.5 px-4 font-semibold whitespace-nowrap ${severityTextColor(
+                    isHealthCheckIncomplete(ev.health_check)
+                      ? 'UNKNOWN_THRESHOLD' : ev.health_check.overall_severity
+                  )}`}>
+                    {healthCheckSeverityLabel(ev.health_check)}
                   </td>
                 </tr>
               ))}

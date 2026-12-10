@@ -16,7 +16,8 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { ANOMALY_SCORE_DESCRIPTION, GEMINI_ISSUE_LABELS, MONITORING_CONFIG_NOTICE } from './types/clinical.ts';
+import { ANOMALY_SCORE_DESCRIPTION, MONITORING_CONFIG_NOTICE } from './types/clinical.ts';
+import { GeminiUnavailableNotice } from './components/GeminiUnavailableNotice.tsx';
 import type {
   AlertStatusChange,
   ClinicalState,
@@ -26,7 +27,8 @@ import type {
   SeverityLevel,
 } from './types/clinical.ts';
 import {
-  severityLabel,
+  healthCheckSeverityLabel,
+  isHealthCheckIncomplete,
   severityTextColor,
   sexLabel,
 } from './utils/formatters.ts';
@@ -162,12 +164,14 @@ export default function App() {
   };
 
   const getLatestSeverity = useCallback(
-    (patientId: string): { severity: SeverityLevel; anomalyScore: number } => {
+    (patientId: string): { severity: SeverityLevel; label: string; incomplete: boolean; anomalyScore: number } => {
       const evals = state?.evaluations[patientId] ?? [];
-      if (evals.length === 0) return { severity: 'NORMAL', anomalyScore: 0 };
+      if (evals.length === 0) return { severity: 'NORMAL', label: 'Chưa có số đo', incomplete: true, anomalyScore: 0 };
       const last = evals[evals.length - 1];
       return {
         severity: last.health_check.overall_severity,
+        label: healthCheckSeverityLabel(last.health_check),
+        incomplete: isHealthCheckIncomplete(last.health_check),
         anomalyScore: last.local_anomaly.anomaly_score,
       };
     },
@@ -405,7 +409,7 @@ export default function App() {
           </div>
         ) : (
           filteredPatients.map((p) => {
-            const { severity, anomalyScore } = getLatestSeverity(p.patient_id);
+            const { severity, label, incomplete, anomalyScore } = getLatestSeverity(p.patient_id);
             const isSelected = mainView === 'patients' && selectedPatientId === p.patient_id;
             return (
               <button
@@ -424,8 +428,8 @@ export default function App() {
                   <span className="text-sm font-semibold text-slate-900 truncate">
                     {p.full_name}
                   </span>
-                  <span className={`text-[11px] font-semibold shrink-0 ${severityTextColor(severity)}`}>
-                    {severityLabel(severity)}
+                  <span className={`text-[11px] font-semibold shrink-0 ${severityTextColor(incomplete ? 'UNKNOWN_THRESHOLD' : severity)}`}>
+                    {label}
                   </span>
                 </div>
                 <div className="mt-1 flex items-center justify-between text-[11px] text-slate-500">
@@ -588,12 +592,7 @@ export default function App() {
           <p className="rounded-md border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-950">
             {MONITORING_CONFIG_NOTICE}
           </p>
-          {state?.config.gemini_status === 'unavailable' && state.config.gemini_issue && (
-            <div role="status" className="rounded-md border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-950">
-              <p className="font-semibold">AI hiện không khả dụng. Hệ thống tiếp tục đánh giá tại chỗ.</p>
-              <p>{GEMINI_ISSUE_LABELS[state.config.gemini_issue]}</p>
-            </div>
-          )}
+          <GeminiUnavailableNotice config={state?.config} />
           {loading ? (
             <div className="space-y-4">
               <div className="h-28 bg-white border border-slate-200 rounded-lg animate-pulse" />

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { ALERT_NEXT_STATUS } from '../src/types/clinical.ts';
 import type {
   AlertStatus,
@@ -19,7 +20,7 @@ import {
   evaluateReadingLocally,
   evaluateSimulatedReadingWithGemini,
 } from './pipeline.ts';
-import { getGeminiConfig, setGeminiEnabled } from './gemini.ts';
+import { GeminiService } from './gemini.ts';
 import { MONITORING_CONFIG } from './monitoringConfig.ts';
 import {
   REPLAY_CSV_BATCH,
@@ -28,9 +29,7 @@ import {
   SEED_PATIENTS,
 } from './seedData.ts';
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
-const STATE_FILE = path.resolve(DATA_DIR, 'clinical-state.json');
-const LEGACY_BACKUP_FILE = `${STATE_FILE}.pre-anacare.bak`;
+const STATE_FILE = path.resolve(process.cwd(), 'data', 'clinical-state.json');
 const LEGACY_DEMO_ROOMS: Record<string, string> = {
   P001: 'Lão khoa - Giường 01',
   P002: 'Tim mạch - Giường 04',
@@ -38,8 +37,8 @@ const LEGACY_DEMO_ROOMS: Record<string, string> = {
   P004: 'Nội tổng hợp - Giường 12',
 };
 
-function loadState(): ClinicalState | undefined {
-  const raw = fs.readFileSync(STATE_FILE, 'utf-8');
+function loadState(stateFile: string): ClinicalState | undefined {
+  const raw = fs.readFileSync(stateFile, 'utf-8');
   let parsed: ClinicalState & { examinations?: unknown; prescriptions?: unknown };
   try {
     parsed = JSON.parse(raw);
@@ -50,9 +49,10 @@ function loadState(): ClinicalState | undefined {
   if (!parsed || !Array.isArray(parsed.patients) || !parsed.patients.length) return undefined;
 
   if ('examinations' in parsed || 'prescriptions' in parsed) {
-    if (!fs.existsSync(LEGACY_BACKUP_FILE)) {
-      fs.writeFileSync(LEGACY_BACKUP_FILE, raw, { encoding: 'utf-8', flag: 'wx', mode: 0o600 });
-    } else if (fs.readFileSync(LEGACY_BACKUP_FILE, 'utf-8') !== raw) {
+    const backupFile = `${stateFile}.pre-anacare.bak`;
+    if (!fs.existsSync(backupFile)) {
+      fs.writeFileSync(backupFile, raw, { encoding: 'utf-8', flag: 'wx', mode: 0o600 });
+    } else if (fs.readFileSync(backupFile, 'utf-8') !== raw) {
       throw new Error('Bản sao trạng thái trước ANACARE khác dữ liệu hiện tại. Hãy lưu riêng bản sao trước khi chuyển đổi.');
     }
     delete parsed.examinations;
@@ -79,7 +79,6 @@ function loadState(): ClinicalState | undefined {
       },
     };
   });
-  parsed.config = createDefaultConfig();
   return parsed;
 }
 
@@ -113,13 +112,6 @@ function migrateLegacyAlert(alert: AlertTicket): AlertTicket {
     outcome: null,
     closed_at: null,
     closed_by: null,
-  };
-}
-
-function createDefaultConfig(): ClinicalState['config'] {
-  return {
-    ...getGeminiConfig(),
-    cooldown_minutes: MONITORING_CONFIG.alerts.cooldown_minutes,
   };
 }
 
@@ -166,20 +158,42 @@ function migrateLegacyAnomalyData(state: ClinicalState) {
   });
 }
 
-class ClinicalStore {
+export class ClinicalStore {
   private state: ClinicalState | null = null;
   private seqCounter = 100;
+
+  constructor(
+    private readonly stateFile = STATE_FILE,
+    private readonly gemini = new GeminiService(),
+    private readonly seedReadings: readonly InputReading[] = SEED_INITIAL_READINGS,
+    private readonly geminiTimeoutSignal = AbortSignal.timeout
+  ) {}
+
+  getGeminiConfig() {
+    return this.gemini.getConfig();
+  }
+
+  private createDefaultConfig(): ClinicalState['config'] {
+    return {
+      ...this.getGeminiConfig(),
+      cooldown_minutes: MONITORING_CONFIG.alerts.cooldown_minutes,
+    };
+  }
 
   async init(): Promise<ClinicalState> {
     if (this.state) return this.state;
 
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-
-    if (fs.existsSync(STATE_FILE)) {
-      const state = loadState();
+    if (fs.existsSync(this.stateFile)) {
+      const state = loadState(this.stateFile);
       if (state) {
+        state.config = this.createDefaultConfig();
+        for (const evaluation of Object.values(state.evaluations).flat()) {
+          if (!evaluation.ai_pending) continue;
+          delete evaluation.ai_pending;
+          evaluation.engine = 'local_ai_fallback';
+          evaluation.ai_error = 'Máy chủ đã khởi động lại trong khi chờ Gemini.';
+        }
+        this.seqCounter += Object.values(state.evaluations).reduce((count, evaluations) => count + evaluations.length, 0);
         this.state = state;
         return state;
       }
@@ -190,14 +204,14 @@ class ClinicalStore {
       patients: structuredClone(SEED_PATIENTS),
       evaluations: {},
       alerts: [],
-      config: createDefaultConfig(),
+      config: this.createDefaultConfig(),
     };
 
     for (const p of initialState.patients) {
       initialState.evaluations[p.patient_id] = [];
     }
 
-    for (const reading of SEED_INITIAL_READINGS) {
+    for (const reading of this.seedReadings) {
       const patient = initialState.patients.find((p) => p.patient_id === reading.patient_id);
       if (!patient) continue;
       const history = initialState.evaluations[patient.patient_id] ?? [];
@@ -228,24 +242,28 @@ class ClinicalStore {
 
   private persist() {
     if (!this.state) return;
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.mkdirSync(path.dirname(this.stateFile), { recursive: true });
+    const temporary = `${this.stateFile}.tmp`;
+    try {
+      fs.writeFileSync(temporary, JSON.stringify(this.state, null, 2), { encoding: 'utf-8', mode: 0o600 });
+      fs.renameSync(temporary, this.stateFile);
+    } finally {
+      fs.rmSync(temporary, { force: true });
     }
-    fs.writeFileSync(STATE_FILE, JSON.stringify(this.state, null, 2), 'utf-8');
   }
 
   async getState(): Promise<ClinicalState> {
     const s = await this.init();
-    Object.assign(s.config, getGeminiConfig());
+    Object.assign(s.config, this.getGeminiConfig());
     return s;
   }
 
   async updateConfig(patch: { use_gemini?: boolean }): Promise<ClinicalState['config']> {
     const s = await this.init();
     if (typeof patch.use_gemini === 'boolean') {
-      setGeminiEnabled(patch.use_gemini);
+      this.gemini.setEnabled(patch.use_gemini);
     }
-    Object.assign(s.config, getGeminiConfig());
+    Object.assign(s.config, this.getGeminiConfig());
     this.persist();
     return s.config;
   }
@@ -319,22 +337,34 @@ class ClinicalStore {
     if (!patient) {
       throw new Error(`Không tìm thấy bệnh nhân mã "${rawReading.patient_id}".`);
     }
-    if (!rawReading.metrics || Object.keys(rawReading.metrics).length === 0) {
+    if (!rawReading.metrics || typeof rawReading.metrics !== 'object' || Array.isArray(rawReading.metrics) ||
+        Object.keys(rawReading.metrics).length === 0) {
       throw new Error('Cần cung cấp ít nhất 1 chỉ số sinh tồn trong metrics.');
     }
 
     const history = s.evaluations[patient.patient_id] ?? [];
-    const localEvaluation = evaluateReadingLocally({
+    const readingId = typeof rawReading.reading_id === 'string' ? rawReading.reading_id.trim() : '';
+    if (isSynthetic && readingId) {
+      const deviceId = rawReading.device_id ? String(rawReading.device_id).trim() : null;
+      const existing = history.find((entry) => entry.reading_id === readingId && entry.device_id === deviceId);
+      if (existing) {
+        const alertTicket = s.alerts.find((alert) => alert.patient_id === patient.patient_id &&
+          alert.reading_id === readingId && alert.created_at === existing.timestamp &&
+          (alert.device_id === undefined || alert.device_id === deviceId)) ?? null;
+        return { evaluation: existing, alertTicket, suppressedByCooldown: !alertTicket && existing.health_check.is_exceeded };
+      }
+    }
+
+    const evaluation = evaluateReadingLocally({
       patient,
       rawReading,
       history,
       seqFallback: ++this.seqCounter,
     });
-    const isCritical = localEvaluation.rule_result.overall_severity === 'CRITICAL';
-    const useGemini = isSynthetic && getGeminiConfig().use_gemini;
-    const evaluation = useGemini && !isCritical
-      ? await evaluateSimulatedReadingWithGemini(localEvaluation)
-      : localEvaluation;
+    const useGemini = this.getGeminiConfig().use_gemini;
+    if (isSynthetic && evaluation.health_check.is_exceeded && !useGemini) {
+      evaluation.engine = 'local_ai_gemini_disabled';
+    }
 
     history.push(evaluation);
     s.evaluations[patient.patient_id] = history;
@@ -349,13 +379,23 @@ class ClinicalStore {
     if (alertTicket) {
       s.alerts.unshift(alertTicket);
     }
-    this.persist();
+    const enrich = alertTicket && isSynthetic && useGemini;
+    if (enrich) evaluation.ai_pending = true;
+    try {
+      this.persist();
+    } catch (error) {
+      history.pop();
+      if (alertTicket) s.alerts.shift();
+      throw error;
+    }
 
-    if (isCritical && alertTicket && useGemini) {
-      void evaluateSimulatedReadingWithGemini(localEvaluation)
+    if (enrich) {
+      void evaluateSimulatedReadingWithGemini(evaluation, this.gemini, this.geminiTimeoutSignal)
         .then((result) => {
-          if (!result.gemini_note) return;
-          alertTicket.gemini_note = result.gemini_note;
+          Object.assign(evaluation, result);
+          delete evaluation.ai_pending;
+          alertTicket.gemini_note = evaluation.gemini_note;
+          alertTicket.gemini_suggested_severity = evaluation.gemini_suggested_severity;
           this.persist();
         })
         .catch((err) => console.error(`Không thể bổ sung ghi chú Gemini cho ${alertTicket.alert_id}.`, err));
@@ -371,7 +411,7 @@ class ClinicalStore {
       await this.ingestSimulatedReading({
         ...item,
         timestamp: new Date().toISOString(),
-        reading_id: `${item.reading_id}_${Date.now().toString().slice(-4)}`,
+        reading_id: `${item.reading_id}_${randomUUID()}`,
       });
       count += 1;
     }

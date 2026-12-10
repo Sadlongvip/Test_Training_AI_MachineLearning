@@ -1,7 +1,8 @@
 import { ThinkingLevel, Type } from '@google/genai';
 import crypto from 'node:crypto';
 import { MONITORING_CONFIG } from './monitoringConfig.ts';
-import { classifyGeminiError, getGeminiConfig, getGeminiSession, reportGeminiIssue } from './gemini.ts';
+import { classifyGeminiError, GEMINI_TIMEOUT_MS } from './gemini.ts';
+import type { GeminiService } from './gemini.ts';
 import { GEMINI_ISSUE_LABELS } from '../src/types/clinical.ts';
 import type {
   AlertTicket,
@@ -11,6 +12,7 @@ import type {
   HealthCheckAlert,
   InputReading,
   LocalAnomaly,
+  MetricDataIssue,
   MetricThreshold,
   Patient,
   AttentionLevel,
@@ -75,15 +77,10 @@ export function normalizeReading(
     }
   }
 
-  const metrics: Record<string, number> = {};
-  if (raw.metrics && typeof raw.metrics === 'object') {
-    for (const [k, v] of Object.entries(raw.metrics)) {
-      const num = Number(v);
-      if (Number.isFinite(num)) {
-        metrics[k] = Number(num.toFixed(2));
-      }
-    }
-  }
+  const metrics = Object.fromEntries(Object.entries(raw.metrics)
+    .flatMap(([key, value]) => typeof value === 'number' && Number.isFinite(value)
+      ? [[key, Number(value.toFixed(2))]]
+      : []));
 
   const timestamp = raw.timestamp
     ? new Date(raw.timestamp).toISOString()
@@ -105,12 +102,13 @@ export function evaluateThresholds(
   history: Evaluation[]
 ): RuleResult {
   const { minimum_delta, latest_delta_weight } = MONITORING_CONFIG.trend;
+  const thresholds = patient.nguong_ca_nhan ?? {};
   const findings: RuleFinding[] = [];
   let overall: SeverityLevel = 'NORMAL';
   let anyTrigger = false;
 
   for (const [metricName, value] of Object.entries(metrics)) {
-    const threshold = patient.nguong_ca_nhan?.[metricName];
+    const threshold = Object.hasOwn(thresholds, metricName) ? thresholds[metricName] : undefined;
     if (!threshold) {
       findings.push({
         metric_name: metricName,
@@ -340,7 +338,8 @@ export function computeLocalAnomaly(
 
 export function buildLocalHealthCheck(
   ruleResult: RuleResult,
-  localAnomaly: LocalAnomaly
+  localAnomaly: LocalAnomaly,
+  dataIssues: MetricDataIssue[] = []
 ): HealthCheck {
   const alerts: HealthCheckAlert[] = ruleResult.findings
     .filter((f) => f.exceeds_threshold)
@@ -352,9 +351,13 @@ export function buildLocalHealthCheck(
     }));
 
   const isExceeded = alerts.length > 0;
+  const issueLabels = { missing: 'Thiếu', invalid: 'Không hợp lệ', unknown_threshold: 'Chưa có ngưỡng' };
+  const dataMessage = dataIssues.map(({ kind, label }) => `${issueLabels[kind]}: ${label}.`).join(' ');
   let caregiverMessage = '';
   if (!isExceeded) {
-    caregiverMessage = ruleResult.any_trigger
+    caregiverMessage = dataIssues.length > 0
+      ? `Dữ liệu chưa đầy đủ. ${dataMessage}`
+      : ruleResult.any_trigger
       ? 'Một số chỉ số có xu hướng tiệm cận ngưỡng đã cấu hình.'
       : 'Chưa ghi nhận số đo vượt ngưỡng đã cấu hình.';
   } else {
@@ -367,6 +370,7 @@ export function buildLocalHealthCheck(
     const patternNote =
       localAnomaly.patterns.length > 0 ? ` ${localAnomaly.patterns[0].description}` : '';
     caregiverMessage = `Số đo vượt ngưỡng: ${summaryParts.join(', ')}.${patternNote}`;
+    if (dataMessage) caregiverMessage += ` ${dataMessage}`;
   }
 
   return {
@@ -374,6 +378,7 @@ export function buildLocalHealthCheck(
     overall_severity: ruleResult.overall_severity,
     alerts,
     caregiver_message: caregiverMessage,
+    ...(dataIssues.length > 0 ? { data_issues: dataIssues } : {}),
   };
 }
 
@@ -388,49 +393,53 @@ function buildGeminiPayload(metrics: Record<string, number>) {
   return { simulated_metrics: syntheticMetrics };
 }
 
+interface GeminiOutput {
+  overall_severity: SeverityLevel;
+  highlight_metric_names: string[];
+}
+
+function isGeminiOutput(output: unknown): output is GeminiOutput {
+  if (!output || typeof output !== 'object' || Array.isArray(output)) return false;
+  const { overall_severity, highlight_metric_names } = output as Record<string, unknown>;
+  return Object.keys(output).length === 2 &&
+    typeof overall_severity === 'string' && Object.hasOwn(SEVERITY_RANK, overall_severity) &&
+    Array.isArray(highlight_metric_names) && highlight_metric_names.length <= 3 &&
+    highlight_metric_names.every((metric) => typeof metric === 'string');
+}
+
 export function applyGuardrails(
-  geminiOutput: { overall_severity?: unknown; highlight_metric_names?: unknown; caregiver_message?: unknown } | null,
+  geminiOutput: GeminiOutput,
   ruleResult: RuleResult
 ): { guardrailsApplied: string[]; suggestedSeverity?: SeverityLevel; note?: string } {
   const guardrailsApplied: string[] = [];
   const severity = ruleResult.overall_severity;
-  const aiSeverity = geminiOutput?.overall_severity;
-  const validAiSeverity = aiSeverity === 'NORMAL' || aiSeverity === 'WARNING' ||
-    aiSeverity === 'CRITICAL' || aiSeverity === 'UNKNOWN_THRESHOLD';
-  const suggestedSeverity = validAiSeverity && SEVERITY_RANK[aiSeverity] > SEVERITY_RANK[severity]
+  const aiSeverity = geminiOutput.overall_severity;
+  const suggestedSeverity = SEVERITY_RANK[aiSeverity] > SEVERITY_RANK[severity]
     ? aiSeverity
     : undefined;
-  if (validAiSeverity && aiSeverity !== severity) {
+  if (aiSeverity !== severity) {
     guardrailsApplied.push(`[G1] Giữ mức ${severity} theo Lớp 1 khi Gemini trả về ${aiSeverity}.`);
-  }
-
-  if (geminiOutput?.caregiver_message !== undefined) {
-    guardrailsApplied.push('[G2] Bỏ văn bản tự do từ Gemini.');
-  }
-  if (aiSeverity !== severity) return { guardrailsApplied, suggestedSeverity };
-
-  const rawHighlights = geminiOutput?.highlight_metric_names;
-  if (!Array.isArray(rawHighlights)) {
-    guardrailsApplied.push('[G2] Bỏ danh sách chỉ số Gemini không hợp lệ.');
-    return { guardrailsApplied };
   }
 
   // Gemini selects metrics. The server renders labels and values from Layer 1.
   const findingsByMetric = new Map(ruleResult.findings
     .filter((finding) => finding.exceeds_threshold || finding.projected_crossing)
     .map((finding) => [finding.metric_name, finding]));
-  const highlights = [];
-  for (const metric of new Set(rawHighlights)) {
-    const finding = typeof metric === 'string' ? findingsByMetric.get(metric) : undefined;
+  const selected = new Set(geminiOutput.highlight_metric_names);
+  const highlights: string[] = [];
+  for (const metric of selected) {
+    const finding = findingsByMetric.get(metric);
     if (!finding) {
       guardrailsApplied.push('[G2] Bỏ chỉ số Gemini chọn ngoài danh sách của Lớp 1.');
       continue;
     }
     highlights.push(`${finding.label} ${finding.measured_value}${finding.unit ? ' ' + finding.unit : ''}`);
-    if (highlights.length === 3) break;
+  }
+  if (ruleResult.findings.some((finding) => finding.exceeds_threshold && !selected.has(finding.metric_name))) {
+    guardrailsApplied.push('[G4] Giữ đầy đủ chỉ số vượt ngưỡng của Lớp 1.');
   }
   const note = highlights.length > 0 ? `Số đo được đánh dấu: ${highlights.join(', ')}.` : undefined;
-  return { guardrailsApplied, note };
+  return { guardrailsApplied, suggestedSeverity, note };
 }
 
 
@@ -442,6 +451,20 @@ export function evaluateReadingLocally(params: {
 }): Evaluation {
   const startMs = Date.now();
   const normalized = normalizeReading(params.rawReading, params.seqFallback);
+  const defaults: Record<string, MetricThreshold> = MONITORING_CONFIG.default_patient_thresholds;
+  const thresholds = params.patient.nguong_ca_nhan ?? {};
+  const expectedMetrics = new Set([...Object.keys(defaults), ...Object.keys(thresholds)]);
+  const dataIssues: MetricDataIssue[] = [];
+  for (const metricName of new Set([...expectedMetrics, ...Object.keys(params.rawReading.metrics)])) {
+    const label = thresholds[metricName]?.label ?? defaults[metricName]?.label ?? metricName;
+    if (!Object.hasOwn(params.rawReading.metrics, metricName)) {
+      dataIssues.push({ metric_name: metricName, label, kind: 'missing' });
+    } else if (!Object.hasOwn(normalized.metrics, metricName)) {
+      dataIssues.push({ metric_name: metricName, label, kind: 'invalid' });
+    } else if (!Object.hasOwn(thresholds, metricName)) {
+      dataIssues.push({ metric_name: metricName, label, kind: 'unknown_threshold' });
+    }
+  }
 
   // Layer 1
   const ruleResult = evaluateThresholds(params.patient, normalized.metrics, params.history);
@@ -455,7 +478,7 @@ export function evaluateReadingLocally(params: {
     ...normalized,
     rule_result: ruleResult,
     local_anomaly: localAnomaly,
-    health_check: buildLocalHealthCheck(ruleResult, localAnomaly),
+    health_check: buildLocalHealthCheck(ruleResult, localAnomaly, dataIssues),
     engine: ruleResult.any_trigger ? 'local_ai' : 'rules_only',
     model: null,
     ai_called: false,
@@ -468,13 +491,17 @@ export function evaluateReadingLocally(params: {
   };
 }
 
-export async function evaluateSimulatedReadingWithGemini(evaluation: Evaluation): Promise<Evaluation> {
+export async function evaluateSimulatedReadingWithGemini(
+  evaluation: Evaluation,
+  gemini: GeminiService,
+  timeoutSignal: (ms: number) => AbortSignal = AbortSignal.timeout
+): Promise<Evaluation> {
   const { rule_result: ruleResult } = evaluation;
-  if (!ruleResult.any_trigger) return evaluation;
+  if (!evaluation.health_check.is_exceeded) return evaluation;
 
-  const session = getGeminiSession();
+  const session = gemini.getSession();
   if (!session) {
-    const config = getGeminiConfig();
+    const config = gemini.getConfig();
     if (!config.use_gemini) return evaluation;
     return {
       ...evaluation,
@@ -487,22 +514,29 @@ export async function evaluateSimulatedReadingWithGemini(evaluation: Evaluation)
   const payload = buildGeminiPayload(evaluation.metrics);
   if (Object.keys(payload.simulated_metrics).length === 0) return evaluation;
   const aiStart = Date.now();
-  const signal = AbortSignal.timeout(18_000);
-  const fallback = (issue: Parameters<typeof reportGeminiIssue>[1]): Evaluation => {
-    reportGeminiIssue(session, issue);
+  const signal = timeoutSignal(GEMINI_TIMEOUT_MS);
+  const fallback = (issue: Parameters<GeminiService['reportIssue']>[1], guardrails: string[] = []): Evaluation => {
+    gemini.reportIssue(session, issue);
     const aiLatencyMs = Date.now() - aiStart;
     return {
       ...evaluation,
       engine: 'local_ai_fallback',
       model: session.model,
       ai_error: GEMINI_ISSUE_LABELS[issue],
+      guardrails_applied: guardrails,
       ai_latency_ms: aiLatencyMs,
       latency_ms: evaluation.latency_ms + aiLatencyMs,
     };
   };
+  let onAbort: (() => void) | undefined;
+  const aborted = new Promise<never>((_resolve, reject) => {
+    onAbort = () => reject(signal.reason);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
   let response;
   try {
-    response = await session.client.models.generateContent({
+    signal.throwIfAborted();
+    response = await Promise.race([aborted, session.client.models.generateContent({
       model: session.model,
       contents: JSON.stringify(payload),
       config: {
@@ -528,15 +562,18 @@ export async function evaluateSimulatedReadingWithGemini(evaluation: Evaluation)
           required: ['overall_severity', 'highlight_metric_names'],
         },
       },
-    });
+    })]);
+    signal.throwIfAborted();
   } catch (error) {
     return fallback(classifyGeminiError(error, signal));
+  } finally {
+    if (onAbort) signal.removeEventListener('abort', onAbort);
   }
   try {
     const aiLatencyMs = Date.now() - aiStart;
     const parsed = JSON.parse(response.text ?? 'null');
-    if (!parsed || !Object.hasOwn(SEVERITY_RANK, parsed.overall_severity) || !Array.isArray(parsed.highlight_metric_names)) {
-      return fallback('invalid_response');
+    if (!isGeminiOutput(parsed)) {
+      return fallback('invalid_response', ['[G2] Bỏ phản hồi Gemini sai cấu trúc.']);
     }
     const { guardrailsApplied, suggestedSeverity, note } = applyGuardrails(parsed, ruleResult);
     const usage = response.usageMetadata;
@@ -605,6 +642,7 @@ export function createAlertTicketIfNeeded(params: {
     patient_id: patient.patient_id,
     room: patient.room,
     reading_id: evaluation.reading_id,
+    device_id: evaluation.device_id,
     severity: sev,
     anomaly_score: evaluation.local_anomaly.anomaly_score,
     status: 'NEW',
@@ -617,8 +655,6 @@ export function createAlertTicketIfNeeded(params: {
     closed_by: null,
     alerts: evaluation.health_check.alerts,
     caregiver_message: evaluation.health_check.caregiver_message,
-    gemini_note: evaluation.gemini_note,
-    gemini_suggested_severity: evaluation.gemini_suggested_severity,
     escalation: buildAlertEscalation(sev),
   };
 

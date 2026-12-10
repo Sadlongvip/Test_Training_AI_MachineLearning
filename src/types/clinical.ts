@@ -4,7 +4,7 @@ export const ANOMALY_SCORE_DESCRIPTION =
   'Điểm 0–100 tóm tắt mức bất thường của số đo, không phải xác suất nguy hiểm.';
 export const MONITORING_CONFIG_NOTICE =
   'Ngưỡng sinh tồn, điểm bất thường và thời gian cảnh báo là giá trị minh họa, chưa duyệt.';
-export type EngineType = 'rules_only' | 'local_ai' | 'local_ai_fallback' | 'gemini+guardrails';
+export type EngineType = 'rules_only' | 'local_ai' | 'local_ai_gemini_disabled' | 'local_ai_fallback' | 'gemini+guardrails';
 export type AlertStatus = 'NEW' | 'UNDER_REVIEW' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED';
 export type AlertOutcome = 'CONFIRMED' | 'FALSE_ALARM';
 export const ALERT_NEXT_STATUS = {
@@ -55,7 +55,7 @@ export interface InputReading {
   device_id?: string | null;
   reading_seq?: number;
   timestamp?: string;
-  metrics: Record<string, number>;
+  metrics: Record<string, unknown>;
 }
 
 export interface RuleFinding {
@@ -112,6 +112,13 @@ export interface HealthCheck {
   overall_severity: SeverityLevel;
   alerts: HealthCheckAlert[];
   caregiver_message: string;
+  data_issues?: MetricDataIssue[];
+}
+
+export interface MetricDataIssue {
+  metric_name: string;
+  label: string;
+  kind: 'missing' | 'invalid' | 'unknown_threshold';
 }
 
 export interface TokenUsage {
@@ -133,6 +140,7 @@ export interface Evaluation {
   gemini_suggested_severity?: SeverityLevel;
   engine: EngineType;
   model: string | null;
+  ai_pending?: true;
   ai_called: boolean;
   ai_error: string | null;
   guardrails_applied: string[];
@@ -155,6 +163,7 @@ export interface AlertTicket {
   room: string | null;
   reading_id: string;
   severity: 'WARNING' | 'CRITICAL';
+  device_id?: string | null;
   anomaly_score: number;
   status: AlertStatus;
   created_at: string;

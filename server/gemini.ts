@@ -3,38 +3,17 @@ import type { GeminiIssue, SystemConfig } from '../src/types/clinical.ts';
 
 const DEFAULT_MODEL = 'gemini-4-hydrogen';
 const RETRY_DELAY_MS = 30_000;
+export const GEMINI_TIMEOUT_MS = 18_000;
+
+type GeminiClient = { models: Pick<GoogleGenAI['models'], 'get' | 'generateContent'> };
 
 interface GeminiSession {
-  client: GoogleGenAI;
+  client: GeminiClient;
   model: string;
 }
 
-let session: GeminiSession | undefined;
-let status: SystemConfig['gemini_status'] = 'disabled';
-let issue: GeminiIssue | null = null;
-let retryAfter = 0;
-
 function getModelName() {
   return process.env.GEMINI_MODEL?.trim() || DEFAULT_MODEL;
-}
-
-export function getGeminiConfig() {
-  return {
-    model: session?.model ?? getModelName(),
-    use_gemini: status !== 'disabled',
-    gemini_available: status === 'ready',
-    gemini_status: status,
-    gemini_issue: issue,
-  };
-}
-
-export function reportGeminiIssue(active: GeminiSession, failure: GeminiIssue) {
-  if (session !== active) return;
-  status = 'unavailable';
-  issue = failure;
-  retryAfter = failure === 'invalid_model' || failure === 'access_denied'
-    ? Infinity
-    : Date.now() + RETRY_DELAY_MS;
 }
 
 export function classifyGeminiError(error: unknown, signal: AbortSignal): GeminiIssue {
@@ -46,43 +25,74 @@ export function classifyGeminiError(error: unknown, signal: AbortSignal): Gemini
   return 'provider_error';
 }
 
-async function verifyModel(active: GeminiSession) {
-  status = 'checking';
-  issue = null;
-  const signal = AbortSignal.timeout(18_000);
-  try {
-    const model = await active.client.models.get({ model: active.model, config: { abortSignal: signal } });
-    if (session !== active) return;
-    if (!model.supportedActions?.includes('generateContent')) {
-      reportGeminiIssue(active, 'invalid_model');
+export class GeminiService {
+  private session: GeminiSession | undefined;
+  private status: SystemConfig['gemini_status'] = 'disabled';
+  private issue: GeminiIssue | null = null;
+  private retryAfter = 0;
+
+  constructor(
+    private readonly createClient: (apiKey: string) => GeminiClient = (apiKey) =>
+      new GoogleGenAI({ apiKey, httpOptions: { retryOptions: { attempts: 1 } } }),
+    private readonly readKey = () => process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY
+  ) {}
+
+  getConfig() {
+    return {
+      model: this.session?.model ?? getModelName(),
+      use_gemini: this.status !== 'disabled',
+      gemini_available: this.status === 'ready',
+      gemini_status: this.status,
+      gemini_issue: this.issue,
+    };
+  }
+
+  reportIssue(active: GeminiSession, failure: GeminiIssue) {
+    if (this.session !== active) return;
+    this.status = 'unavailable';
+    this.issue = failure;
+    this.retryAfter = failure === 'invalid_model' || failure === 'access_denied'
+      ? Infinity
+      : Date.now() + RETRY_DELAY_MS;
+  }
+
+  private async verifyModel(active: GeminiSession) {
+    this.status = 'checking';
+    this.issue = null;
+    const signal = AbortSignal.timeout(GEMINI_TIMEOUT_MS);
+    try {
+      const model = await active.client.models.get({ model: active.model, config: { abortSignal: signal } });
+      if (this.session !== active) return;
+      if (!model.supportedActions?.includes('generateContent')) {
+        this.reportIssue(active, 'invalid_model');
+        return;
+      }
+      this.status = 'ready';
+    } catch (error) {
+      this.reportIssue(active, classifyGeminiError(error, signal));
+    }
+  }
+
+  setEnabled(enabled: boolean) {
+    this.session = undefined;
+    this.status = 'disabled';
+    this.issue = null;
+    if (!enabled) return;
+
+    const key = this.readKey()?.trim();
+    if (!key || key === 'MY_GEMINI_API_KEY' || key.length < 10) {
+      this.status = 'unavailable';
+      this.issue = 'missing_key';
       return;
     }
-    status = 'ready';
-  } catch (error) {
-    reportGeminiIssue(active, classifyGeminiError(error, signal));
+    this.session = { client: this.createClient(key), model: getModelName() };
+    void this.verifyModel(this.session);
   }
-}
 
-export function setGeminiEnabled(enabled: boolean) {
-  session = undefined;
-  status = 'disabled';
-  issue = null;
-  if (!enabled) return;
-
-  const key = (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY)?.trim();
-  if (!key || key === 'MY_GEMINI_API_KEY' || key.length < 10) {
-    status = 'unavailable';
-    issue = 'missing_key';
-    return;
+  getSession() {
+    if (this.session && this.status === 'unavailable' && Date.now() >= this.retryAfter) {
+      void this.verifyModel(this.session);
+    }
+    return this.status === 'ready' ? this.session : undefined;
   }
-  session = {
-    client: new GoogleGenAI({ apiKey: key, httpOptions: { retryOptions: { attempts: 1 } } }),
-    model: getModelName(),
-  };
-  void verifyModel(session);
-}
-
-export function getGeminiSession() {
-  if (session && status === 'unavailable' && Date.now() >= retryAfter) void verifyModel(session);
-  return status === 'ready' ? session : undefined;
 }
