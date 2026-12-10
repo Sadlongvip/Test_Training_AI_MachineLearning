@@ -1,9 +1,7 @@
 import type {
   EngineType,
-  PrescriptionStatus,
-  RiskLevel,
+  AttentionLevel,
   SeverityLevel,
-  VisitType,
 } from '../types/clinical.ts';
 
 export function formatDateTime(iso: string | null | undefined): string {
@@ -28,17 +26,6 @@ export function formatShortTime(iso: string | null | undefined): string {
     month: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
-  }).format(d);
-}
-
-export function formatDateOnly(iso: string | null | undefined): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return new Intl.DateTimeFormat('vi-VN', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
   }).format(d);
 }
 
@@ -85,16 +72,16 @@ export function severitySurfaceStyle(severity: SeverityLevel): string {
   }
 }
 
-export function riskLevelLabel(level: RiskLevel): string {
+export function attentionLevelLabel(level: AttentionLevel): string {
   switch (level) {
-    case 'CRITICAL':
-      return 'Rủi ro rất cao';
+    case 'VERY_HIGH':
+      return 'Rất cao';
     case 'HIGH':
-      return 'Rủi ro cao';
+      return 'Cao';
     case 'MODERATE':
-      return 'Rủi ro trung bình';
+      return 'Trung bình';
     default:
-      return 'Rủi ro thấp';
+      return 'Thấp';
   }
 }
 
@@ -109,67 +96,4 @@ export function engineLabel(engine: EngineType): string {
     default:
       return 'Quy tắc ngưỡng (Lớp 1)';
   }
-}
-
-export function visitTypeLabel(type: VisitType): string {
-  switch (type) {
-    case 'INPATIENT_ROUND':
-      return 'Đi buồng nội trú';
-    case 'EMERGENCY':
-      return 'Cấp cứu';
-    case 'TELECONSULT':
-      return 'Hội chẩn trực tuyến';
-    default:
-      return 'Khám ngoại trú';
-  }
-}
-
-export function rxStatusLabel(status: PrescriptionStatus): string {
-  switch (status) {
-    case 'ACTIVE':
-      return 'Đang hiệu lực';
-    case 'COMPLETED':
-      return 'Đã hoàn tất';
-    case 'DISCONTINUED':
-      return 'Đã ngưng thuốc';
-    default:
-      return 'Chờ duyệt';
-  }
-}
-
-export function rxStatusColor(status: PrescriptionStatus): string {
-  switch (status) {
-    case 'ACTIVE':
-      return 'text-teal-700';
-    case 'COMPLETED':
-      return 'text-slate-600';
-    case 'DISCONTINUED':
-      return 'text-red-700';
-    default:
-      return 'text-amber-700';
-  }
-}
-
-export function findAllergyConflicts(
-  allergies: string[] | undefined,
-  drugNames: string[]
-): string[] {
-  if (!allergies || allergies.length === 0) return [];
-  const conflicts: string[] = [];
-  for (const allergy of allergies) {
-    const token = allergy.trim().toLowerCase();
-    if (!token) continue;
-    for (const drug of drugNames) {
-      const lowerDrug = drug.toLowerCase();
-      if (
-        lowerDrug.includes(token) ||
-        (token.includes('penicillin') &&
-          (lowerDrug.includes('amoxicillin') || lowerDrug.includes('ampicillin'))) ||
-        (token.includes('sulfon') && lowerDrug.includes('bactrim'))
-      ) {
-        conflicts.push(`${drug} (liên quan dị ứng: ${allergy})`);
-      }
-    }
-  }
-  return conflicts;
 }

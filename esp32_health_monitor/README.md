@@ -1,6 +1,6 @@
-s# ESP32 Health Monitor (Arduino IDE + MQTT)
+# ESP32 Health Monitor (Arduino IDE + MQTT)
 
-Code firmware cho ESP32 đọc chỉ số sinh tồn theo thứ tự và gửi dữ liệu JSON qua **MQTT** để kết nối với hệ thống `health_monitor_agent`.
+Firmware gửi số đo sinh tồn dạng JSON qua **MQTT** đến máy chủ ANACARE.
 
 ## 1. Thứ tự đo chỉ số
 
@@ -25,12 +25,18 @@ Trong `esp32_health_monitor.ino`, hàm `collectVitalsInOrder()` thực hiện tu
 Mở file `config.h` và sửa:
 - `WIFI_SSID`, `WIFI_PASSWORD`: tên và mật khẩu Wi-Fi.
 - `MQTT_BROKER`: địa chỉ IP máy tính chạy MQTT Broker (ví dụ Mosquitto) hoặc domain broker.
-- `PATIENT_ID`: mã bệnh nhân khớp với `health_monitor_agent/data/patients.json` (mặc định `"P001"`).
+- `PATIENT_ID`: mã hồ sơ trong ANACARE (mặc định `"P001"`). Mã này xuất hiện trong cả topic và JSON.
 - `USE_MOCK_SENSORS`:
   - `true`: chạy dữ liệu mô phỏng để test gửi MQTT ngay.
   - `false`: đọc trực tiếp từ cảm biến MAX30102 (I2C: SDA=21, SCL=22) và DS18B20 (GPIO 4).
 
-## 4. Định dạng JSON gửi qua MQTT
+## 4. Kết nối máy chủ ANACARE
+
+Đặt `MQTT_URL` trong `.env` của ANACARE trỏ đến cùng broker với firmware, ví dụ `mqtt://192.168.1.100:1883`. Khi broker yêu cầu tài khoản, đặt `MQTT_USERNAME` và `MQTT_PASSWORD`. Sau khi khởi động lại ANACARE, kiểm tra `mqtt_status: "subscribed"` qua `/api/health`.
+
+Máy chủ nhận số đo qua topic `health/patients/+/readings` và xử lý tại chỗ. Firmware có đăng ký topic phản hồi cảnh báo, nhưng ANACARE PoC hiện chỉ nhận số đo.
+
+## 5. Định dạng JSON gửi qua MQTT
 
 - **Topic Publish:** `health/patients/P001/readings`
 - **Topic Subscribe (chờ cảnh báo từ server):** `health/patients/P001/alerts`

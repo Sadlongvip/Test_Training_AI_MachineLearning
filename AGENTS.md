@@ -1,33 +1,26 @@
-﻿# AGENTS.md
+# Repository Guidelines
 
-## Commands (npm; `package.json` is source of truth)
-- Install: `npm install`
-- Dev (Express + Vite middleware, serves UI+API): `npm run dev` (runs `tsx server.ts`, default `PORT=3000`)
-- Build: `npm run build` (Vite build to `dist/`)
-- Typecheck/lint: `npm run lint` (`tsc --noEmit`)
-- Prod start: `npm run start` (`node server.ts` as scripted; dev path is the verified local run path)
-- No test script/framework is configured. After TS changes, run `npm run lint`; use `npm run build` to catch bundling issues.
+## Project Structure
 
-## Environment & runtime
-- Set `GEMINI_API_KEY` in `.env` or `.env.local` (see `.env.example`). Do not commit secrets. `.env` is gitignored.
-- `server.ts` loads env via `dotenv.config()`. Gemini is optional: pipeline falls back when unavailable; `/api/health` reports `gemini_available`/`model`, `/api/config` toggles `use_gemini`.
-- `PORT` defaults to `3000`. `DISABLE_HMR=true` disables Vite HMR/watch (AI Studio); do not remove that handling in `vite.config.ts`.
+- `src/` contains the React dashboard. `src/App.tsx` coordinates views, `src/components/` holds UI components, `src/types/clinical.ts` defines shared data contracts, and `src/index.css` contains Tailwind styles.
+- `server.ts` starts Express and serves the UI and `/api/*` routes. `server/` holds vital-sign evaluation, simulation, seed data, and persistence. The app writes runtime state to `data/clinical-state.json`.
+- `public/assets/aistudio/` holds the data specification. `esp32_health_monitor/` contains the Arduino MQTT firmware and its setup guide. `server/mqtt.ts` connects to the optional broker.
 
-## Architecture (real entrypoints)
-- `server.ts`: single Node entrypoint. Initializes `clinicalStore`, exposes `/api/*` (state, patients, readings, replay, simulation, alerts, examinations, prescriptions, config/health), then mounts Vite dev middleware (non-prod/missing `dist`) or serves `dist/` (prod).
-- `src/`: React 19 + Vite frontend. `src/main.tsx` mounts `src/App.tsx`; UI in `src/components/`; shared contracts in `src/types/clinical.ts`; formatting in `src/utils/formatters.ts`; styles in `src/index.css` (Tailwind v4 via `@tailwindcss/vite`).
-- `server/`: clinical logic. `store.ts` persists state to `data/clinical-state.json` (async init/load/save, patient/alert/exam/prescription/readings). `pipeline.ts` runs 3-layer evaluation (L1 rule/threshold+trend, L2 heuristic risk+z-score anomaly, L3 optional Gemini with guardrails). `simulator.ts` auto-generates vitals (started by server on boot). `seedData.ts` provides seed/sample data.
-- `data/clinical-state.json`: persisted runtime dataset (large). Do not hand-edit or delete casually; changes here affect app state.
-- `esp32_health_monitor/`: separate embedded/firmware subproject; not part of the Node/Vite build.
+## Build and Development
 
-## Vital-sign data contract (canonical metric keys)
-- Supported/seeded/simulated vitals: `heart_rate_bpm` (nhịp tim), `spo2_percent` (SpO2), `systolic_bp_mmhg` + `diastolic_bp_mmhg` (huyết áp), `temperature_c` (nhiệt độ). Keep keys consistent across `server/seedData.ts`, `server/simulator.ts`, `server/pipeline.ts`, `src/types/clinical.ts`, and UI.
-- Metrics are `Record<string, number>` on readings/evaluations; per-patient thresholds live in `Patient.nguong_ca_nhan` keyed by metric name. Adding a new vital requires threshold config + simulator/seed/UI updates.
-- No offline ML training/evaluation pipeline (precision/recall/F1) exists in this repo; current “anomaly/risk” is heuristic code in `server/pipeline.ts`, not a trained model.
+- `npm ci` installs dependencies from `package-lock.json`.
+- `npm run dev` starts Express with Vite middleware at `http://localhost:3000`. Set `PORT` to override the default.
+- `npm run lint` runs `tsc --noEmit` to check types. `npm run build` bundles the frontend into `dist/`.
+- For Gemini evaluation, set `GEMINI_API_KEY` in a local `.env` using `.env.example` as a reference. The evaluator can run without a key. Keep API keys and firmware Wi-Fi and MQTT credentials out of commits.
 
-## Conventions & gotchas
-- TypeScript is strict about bundler-style imports (`allowImportingTsExtensions`, `moduleResolution: bundler`); keep existing import style (e.g. `./*.ts(x)` as used).
-- Path alias `@/*` maps to the project root (see `tsconfig.json` and `vite.config.ts`). Prefer existing local patterns over new abstractions.
-- UI/domain text is primarily Vietnamese; preserve terminology/labels when editing user-facing flows.
-- `vite.config.ts` includes a custom `copy-unbundled-src-assets` build plugin that copies `src/assets` into `dist/src/assets` so `/src/assets/...` URLs resolve in prod—keep it.
-- README is a minimal AI Studio template; trust `package.json`/code for actual behavior. No Cursor/Copilot instruction files or CI workflows exist in this repo.
+## Coding Style and Naming
+
+Match the surrounding TypeScript and TSX style with two-space indentation, single quotes, and semicolons. Use PascalCase for components and their files, such as `VitalTrendChart.tsx`, and camelCase for functions and variables. Preserve Vietnamese UI terminology and existing vital-sign keys such as `heart_rate_bpm`. When adding a metric, update the shared contract, evaluation rules, seed data, simulator, and affected UI together.
+
+## Testing
+
+The repository has no automated test runner or coverage target. Run the type check and build for web changes. For changes to readings or alerts, start the app, check `/api/health`, submit an abnormal reading in the IoT simulator, and verify the resulting alert. For firmware changes, compile in Arduino IDE and verify MQTT output with mock sensors using the firmware README. Runtime state and its migration backup are ignored by Git.
+
+## Commits and Pull Requests
+
+Use short, descriptive commit subjects. Recent history includes `feat:`, `feature:`, and `chore:` prefixes. In pull requests, summarize the change, list checks performed, link related issues when available, and include screenshots for visible UI changes.

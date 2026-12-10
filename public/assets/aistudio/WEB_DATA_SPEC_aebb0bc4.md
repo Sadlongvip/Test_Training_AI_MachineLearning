@@ -4,7 +4,7 @@ Tài liệu này mô tả chi tiết cấu trúc dữ liệu **bệnh nhân**, *
 
 ---
 
-## 1. Dữ liệu cần có của Bệnh nhân (`data/patients.json`)
+## 1. Dữ liệu hồ sơ chăm sóc
 
 Mỗi bệnh nhân là một object trong mảng JSON (được chuẩn hóa qua `loadPatients()` trong `src/loaders.mjs`).
 
@@ -22,6 +22,8 @@ Mỗi bệnh nhân là một object trong mảng JSON (được chuẩn hóa qua
 | `nguong_ca_nhan` (hoặc `thresholds`) | `object` | Có | Bảng ngưỡng cá nhân theo từng chỉ số sinh tồn. |
 
 ### Cấu trúc từng chỉ số trong `nguong_ca_nhan`
+
+Các ngưỡng mẫu dưới đây là **giá trị minh họa, chưa duyệt**. Máy chủ lấy ngưỡng mặc định, tham số chấm điểm bất thường và thời gian cảnh báo từ `config/monitoring.json`. Lớp 1 đánh giá theo ngưỡng đã lưu trong hồ sơ từng bệnh nhân.
 
 Key là tên chỉ số (VD: `heart_rate_bpm`, `spo2_percent`, `systolic_bp_mmhg`, `diastolic_bp_mmhg`, `temperature_c`, `respiratory_rate_rpm`).
 
@@ -74,7 +76,7 @@ Key là tên chỉ số (VD: `heart_rate_bpm`, `spo2_percent`, `systolic_bp_mmhg
 
 ## 2. Dữ liệu Đầu vào lượt đo (Input Reading)
 
-Hỗ trợ gửi từ **file JSON/CSV** hoặc **payload MQTT từ ESP32** hoặc **POST `/api/readings`** (chuẩn hóa bởi `normalizeReading()` trong `src/loaders.mjs`).
+Máy chủ nhận số đo từ MQTT hoặc `POST /api/readings` và chuẩn hóa bằng `normalizeReading()` trong `server/pipeline.ts`. Bộ mô phỏng cũng có thể phát lại các lượt đo mẫu JSON/CSV.
 
 ### Cấu trúc trường dữ liệu
 
@@ -104,7 +106,9 @@ Hỗ trợ gửi từ **file JSON/CSV** hoặc **payload MQTT từ ESP32** hoặ
 }
 ```
 
-### Ví dụ đầu vào từ ESP32 MQTT (`--esp32` hoặc `POST /api/readings`)
+### Ví dụ đầu vào từ ESP32 qua MQTT
+
+Máy chủ đăng ký `health/patients/+/readings` khi `MQTT_URL` được cấu hình. `patient_id` trong JSON phải khớp đoạn mã trong topic. Payload từ thiết bị đi qua luồng đánh giá tại chỗ.
 
 ```json
 {
@@ -135,8 +139,10 @@ Khi xử lý một lượt đo qua `VitalAlertPipeline.evaluate()` và `AlertMan
 | `timestamp` | `string` | Thời gian đo (ISO 8601). |
 | `metrics` | `object` | Các chỉ số đã chuẩn hóa dạng số. |
 | `rule_result` | `object` | Kết quả từ Lớp 1 (`thresholdEngine.mjs`). |
-| `local_risk` | `object` | Kết quả chấm điểm rủi ro từ Lớp 2 (`aiScoring.mjs`). |
-| `health_check` | `object` | Kết luận tổng hợp cuối cùng (từ Local AI hoặc Gemini + Guardrails). |
+| `local_anomaly` | `object` | Tóm tắt bất thường của số đo từ Lớp 2. |
+| `health_check` | `object` | Mức cảnh báo từ Lớp 1 và thông báo dựng từ các số đo. |
+| `gemini_note` | `string` (tùy chọn) | Các số đo được Gemini chọn và máy chủ dựng lại từ Lớp 1. |
+| `gemini_suggested_severity` | `string` (tùy chọn) | Mức cao hơn do Gemini đề xuất để điều dưỡng xem lại. |
 | `engine` | `string` | Engine thực tế đã chạy: `"rules_only"`, `"local_ai"`, `"local_ai_fallback"`, hoặc `"gemini+guardrails"`. |
 | `model` | `string \| null` | Tên model Gemini (VD: `"gemini-4-hydrogen"`) hoặc `null`. |
 | `ai_called` | `boolean` | `true` nếu đã gọi Gemini API thành công. |
@@ -166,16 +172,16 @@ Khi xử lý một lượt đo qua `VitalAlertPipeline.evaluate()` và `AlertMan
 ```
 - `overall_severity`: `"NORMAL"` | `"WARNING"` | `"CRITICAL"` | `"UNKNOWN_THRESHOLD"`.
 
-#### Chi tiết `local_risk` (Dữ liệu cho biểu đồ điểm rủi ro & AI Insights)
+#### Chi tiết `local_anomaly`
 
 ```json
 {
-  "risk_score": 85,
-  "risk_level": "CRITICAL",
+  "anomaly_score": 85,
+  "attention_level": "VERY_HIGH",
   "patterns": [
     {
-      "code": "HYPOXIA_TACHYCARDIA",
-      "description": "SpO2 giảm kèm nhịp tim tăng...",
+      "code": "LOW_SPO2_HIGH_HEART_RATE",
+      "description": "SpO2 thấp (89%) đồng thời nhịp tim cao (125 bpm).",
       "bonus": 15
     }
   ],
@@ -193,8 +199,8 @@ Khi xử lý một lượt đo qua `VitalAlertPipeline.evaluate()` và `AlertMan
   ]
 }
 ```
-- `risk_score`: Số nguyên `0–100`.
-- `risk_level`: `"LOW"` | `"MODERATE"` | `"HIGH"` | `"CRITICAL"`.
+- `anomaly_score` là điểm tổng hợp `0–100` của độ bất thường trong số đo, không phải xác suất nguy hiểm.
+- `attention_level` mô tả mức cần chú ý (`LOW`, `MODERATE`, `HIGH`, `VERY_HIGH`).
 
 #### Chi tiết `rule_result.findings[]` (Dữ liệu chi tiết từng chỉ số)
 
@@ -220,93 +226,79 @@ Mỗi phần tử trong mảng `findings`:
 | `room` | `string \| null` | Phòng/giường bệnh. |
 | `reading_id` | `string` | Mã lượt đo gây ra cảnh báo. |
 | `severity` | `string` | `"WARNING"` hoặc `"CRITICAL"`. |
-| `risk_score` | `number` | Điểm rủi ro `0–100`. |
-| `status` | `string` | Trạng thái vòng đời: `"NOTIFIED"` → `"ACK"` → `"RESOLVED"`. |
+| `anomaly_score` | `number` | Điểm bất thường `0–100`. |
+| `status` | `string` | `NEW` → `UNDER_REVIEW` → `IN_PROGRESS` → `RESOLVED` → `CLOSED`. |
 | `created_at` | `string` | Thời điểm tạo (ISO 8601). |
-| `ack_by` | `string \| null` | Người xác nhận đã tiếp nhận cảnh báo. |
+| `ack_by` | `string \| null` | Tên tự khai khi tiếp nhận cảnh báo. ACK giữ nguyên trạng thái vòng đời. |
 | `ack_at` | `string \| null` | Thời điểm xác nhận (ISO 8601). |
-| `resolved_at` | `string \| null` | Thời điểm đóng cảnh báo (ISO 8601). |
+| `resolved_at` | `string \| null` | Thời điểm đánh dấu đã xử lý (ISO 8601). |
 | `resolution_note` | `string` (tùy chọn) | Ghi chú xử lý khi resolve. |
+| `outcome` | `string \| null` | `CONFIRMED` (Xác nhận) hoặc `FALSE_ALARM` (Báo nhầm), bắt buộc khi đóng. |
+| `closed_at` | `string \| null` | Thời điểm đóng cảnh báo (ISO 8601). |
+| `closed_by` | `string \| null` | Tên tự khai của người đóng cảnh báo. |
 | `alerts` | `array` | Danh sách chỉ số bất thường (giống `health_check.alerts`). |
 | `caregiver_message` | `string` | Nội dung thông báo. |
+| `gemini_note` | `string` (tùy chọn) | Số đo được chọn sau khi kiểm tra với Lớp 1. |
+| `gemini_suggested_severity` | `string` (tùy chọn) | Mức đề xuất để điều dưỡng xem lại. |
 | `escalation` | `object` | Kế hoạch leo thang: `{ tier, target, escalate_after_minutes, next_tier_target }`. |
 
 ---
 
-## 4. Hợp đồng HTTP API cho Web (`src/server.mjs`)
+## 4. Hợp đồng HTTP API cho Web (`server.ts`)
 
 Khi chạy `node cli.mjs --serve`, server mặc định chạy tại `http://127.0.0.1:8787`:
 
 | Method & Endpoint | Request Body | Response Output | Mục đích trên Web |
 | :--- | :--- | :--- | :--- |
-| `GET /api/health` | — | `{ ok, gemini_available, model }` | Kiểm tra trạng thái server & Gemini. |
+| `GET /api/health` | — | `{ ok, model, use_gemini, gemini_available, gemini_status, gemini_issue, mqtt_status }` | Trạng thái máy chủ, kiểm tra model Gemini và đăng ký MQTT. |
 | `GET /api/state` | — | `{ patients, evaluations, alerts, config }` | Lấy toàn bộ danh sách bệnh nhân, lịch sử đánh giá (`evaluations[patient_id]`), danh sách `alerts`, và cấu hình để render Dashboard. |
 | `POST /api/readings` | Input Reading JSON (xem mục 2) | `201`: `{ evaluation, alertTicket, suppressedByCooldown }` | Gửi lượt đo mới (từ form mô phỏng hoặc ESP32 gateway) và nhận kết quả phân tích realtime. |
 | `POST /api/replay` | `{ source?: "json" \| "csv" }` | `200`: `{ replayed: number }` | Chạy lại bộ dữ liệu mẫu (`readings.json` hoặc `readings.csv`). |
-| `POST /api/alerts/:id/ack` | `{ actor?: string }` | `200`: `{ alert: alertTicket }` | Điều dưỡng xác nhận đã xem cảnh báo (`NOTIFIED` → `ACK`). |
-| `POST /api/alerts/:id/resolve` | `{ note?: string }` | `200`: `{ alert: alertTicket }` | Đánh dấu đã xử lý xong cảnh báo (`RESOLVED`). |
+| `POST /api/alerts/:id/ack` | `{ actor: string }` | `200`: `{ alert: alertTicket }` | Ghi tên và thời điểm tiếp nhận, giữ nguyên `status`. |
+| `PATCH /api/alerts/:id/status` | `{ status: string, note?: string, outcome?: string, actor?: string }` | `200`: `{ alert: alertTicket }` | Chuyển sang bước tiếp theo. Khi chuyển sang `CLOSED`, bắt buộc có `actor` và `outcome` hợp lệ. |
+| `POST /api/alerts/:id/resolve` | `{ note?: string }` | `200`: `{ alert: alertTicket }` | Chuyển `IN_PROGRESS` thành `RESOLVED`. |
 
 ---
 
 ## 5. Tích hợp AI (Local AI + Gemini Cloud + Guardrails)
 
-Hệ thống kết hợp **Local AI** (`src/aiScoring.mjs`) và **Gemini Cloud** (`src/geminiAdvisor.mjs`) kèm lớp bảo vệ **Guardrails** (`src/guardrails.mjs`) theo luồng trong `src/pipeline.mjs`:
+Luồng đánh giá và hậu kiểm nằm trong `server/pipeline.ts`.
 
 ### 5.1. Khi nào AI được gọi & cơ chế Fallback
 
 - **Lớp 1 (`rules_only`)**: Nếu tất cả chỉ số đều bình thường (`rule_result.any_trigger === false`), hệ thống **không** gọi Gemini để tiết kiệm chi phí và độ trễ; `engine = "rules_only"`.
-- **Lớp 2 (`local_ai`)**: Luôn chạy để tính `local_risk` (`risk_score`, `risk_level`, `patterns`, `z_anomalies`, `insights`). Nếu tắt Gemini (`useGemini: false` / `--no-gemini`), dừng ở đây với `engine = "local_ai"`.
-- **Lớp 3 (`gemini+guardrails`)**: Chỉ kích hoạt khi `rule_result.any_trigger === true`, `useGemini === true`, và có `GEMINI_API_KEY` (hoặc `GOOGLE_API_KEY`) hợp lệ.
-- **Fallback (`local_ai_fallback`)**: Nếu thiếu API key, key chưa cấu hình, hoặc gọi Gemini lỗi/timeout (20s, retry tối đa `max_retries`), hệ thống tự động dùng kết quả từ Lớp 1 + Local AI và ghi lý do vào `evaluation.ai_error`.
+- **Lớp 2 (`local_ai`)** tính `local_anomaly` từ ngưỡng, tổ hợp số đo và độ lệch so với các lượt trước.
+- **Lớp 3 (`gemini+guardrails`)** chỉ áp dụng cho số đo mô phỏng do máy chủ tạo độc lập hoặc phát lại từ dữ liệu mẫu. Mỗi lần khởi động, Gemini mặc định tắt. Yêu cầu còn cần lớp 1 ghi nhận dấu hiệu cần xem xét và máy chủ có `GEMINI_API_KEY` hoặc `GOOGLE_API_KEY`.
+- **Fallback (`local_ai_fallback`)** dùng kết quả tại chỗ khi Gemini lỗi, thiếu API key hoặc quá thời gian chờ 18 giây. Cảnh báo `CRITICAL` được tạo từ Lớp 1 trước khi Gemini bổ sung ghi chú.
 
-### 5.2. Dữ liệu gửi lên Gemini (`GeminiAdvisor.buildPayload`)
+### 5.2. Giới hạn quyền riêng tư của tích hợp Gemini
 
-Để bảo vệ quyền riêng tư, `full_name` và `caregiver.phone` **không** được gửi ra ngoài. Payload gửi lên Gemini gồm:
+Số đo sinh tồn và bệnh sử là dữ liệu nhạy cảm. Bỏ tên và số điện thoại vẫn có thể để lại thông tin có khả năng liên kết với bệnh nhân. Vì vậy phạm vi thử nghiệm Gemini Cloud giới hạn ở dữ liệu mô phỏng độc lập với hồ sơ và lịch sử đo thật. Số đo từ API, biểu mẫu, ESP32 và kịch bản mô phỏng dựa trên ngưỡng của bệnh nhân đều được đánh giá tại chỗ. Giới hạn này áp dụng ngay cả khi Gemini đang bật.
+
+`buildGeminiPayload` chỉ gửi giá trị số của các chỉ số mô phỏng được cho phép ở lượt hiện tại. Tuổi, giới, `patient_id`, `medical_notes`, mã lượt đo, dấu thời gian, lịch sử và kết quả đánh giá theo ngưỡng riêng được giữ tại máy chủ.
 
 ```json
 {
-  "benh_nhan": {
-    "patient_id": "P001",
-    "tuoi": 78,
-    "gioi_tinh": "male",
-    "medical_notes": "Tiền sử tăng huyết áp, COPD nhẹ.",
-    "nguong_ca_nhan": { "...": "..." }
-  },
-  "du_lieu_iot_hien_tai": {
-    "reading_id": "R002",
-    "timestamp": "2026-12-03T08:00:00.000Z",
-    "metrics": { "heart_rate_bpm": 112, "spo2_percent": 89 }
-  },
-  "lich_su_gan_nhat": [ "...tối đa history_limit lượt đo gần nhất..." ],
-  "ket_qua_lop_1": { "...rule_result..." },
-  "danh_gia_rui_ro_cuc_bo": { "...local_risk..." }
+  "simulated_metrics": { "heart_rate_bpm": 112, "spo2_percent": 89 }
 }
 ```
 
 ### 5.3. Schema đầu ra của Gemini & Guardrails hậu kiểm
 
-Gemini được gọi với `temperature: 0.0`, `responseMimeType: "application/json"`, và bắt buộc trả về đúng `RESPONSE_SCHEMA`:
-- `is_exceeded` (`boolean`)
-- `overall_severity` (`"NORMAL" | "WARNING" | "CRITICAL"`)
-- `alerts` (`[{ metric_name, measured_value, allowed_range, status }]`)
-- `caregiver_message` (`string` — tiếng Việt, tối đa 3 câu, không nhắc họ tên bệnh nhân)
+Gemini trả JSON gồm `overall_severity` (mức đề xuất) và `highlight_metric_names` (tối đa ba mã chỉ số cần chú ý). Prompt giới hạn phản hồi ở dữ liệu đo và cấm chẩn đoán, suy đoán nguyên nhân, chấm điểm nguy cơ y khoa, đề xuất thuốc hoặc hướng xử trí.
 
-Sau khi Gemini trả về, `applyGuardrails()` (`src/guardrails.mjs`) thực hiện 5 kiểm tra tất định và ghi lại các can thiệp vào `evaluation.guardrails_applied`:
-1. **Không cho hạ mức nghiêm trọng**: `overall_severity` không thể thấp hơn mức của Lớp 1 / Local AI.
-2. **Loại bỏ chỉ số bịa đặt / `NORMAL`**: Bỏ các cảnh báo không có trong dữ liệu đo hoặc có trạng thái `NORMAL`.
-3. **Chuẩn hóa số liệu theo Lớp 1**: Ép `measured_value`, `allowed_range`, `status`, `is_exceeded` khớp với sự thật từ Lớp 1.
-4. **Bổ sung cảnh báo bị sót**: Tự thêm lại các chỉ số bất thường từ Lớp 1 nếu AI bỏ quên.
-5. **Đảm bảo `caregiver_message` không rỗng**: Nếu AI trả về rỗng, tự động fallback sang thông báo của Local AI.
+`applyGuardrails()` đối chiếu mã chỉ số với kết quả Lớp 1, bỏ mã không hợp lệ và bỏ văn bản tự do. Máy chủ dựng `gemini_note` từ nhãn và giá trị đã đo. Lớp 1 quyết định mức cảnh báo và tuyến leo thang. Dashboard hiển thị mức cao hơn do Gemini đưa ra dưới dạng gợi ý để điều dưỡng xem lại.
 
 ### 5.4. Các trường AI cần hiển thị trên Web Dashboard
 
 - **Trạng thái cấu hình AI chung** (từ `GET /api/state` → `config` hoặc `GET /api/health`):
   - `config.model`: Tên model đang cấu hình (VD: `"gemini-4-hydrogen"`).
-  - `config.gemini_available`: `true/false` (đã có `GEMINI_API_KEY` hợp lệ hay chưa).
+  - `config.gemini_available`: `true` khi model đã qua kiểm tra metadata và hỗ trợ tạo nội dung.
+  - `config.gemini_status`: `disabled`, `checking`, `ready` hoặc `unavailable`. `config.gemini_issue` cung cấp lý do khi Gemini không khả dụng. Dashboard hiển thị thông báo đề xuất cho UC09/MSG15 cùng lý do và tiếp tục dùng đánh giá tại chỗ.
   - `config.use_gemini`: `true/false` (pipeline có đang bật Gemini hay không).
 - **Thông tin AI trên từng lượt đánh giá** (`evaluation`):
   - `engine`: Badge hiển thị nguồn đánh giá (`"gemini+guardrails"`, `"local_ai"`, `"local_ai_fallback"`, `"rules_only"`).
   - `ai_called`, `ai_latency_ms`, `usage`: Hiển thị có gọi Gemini hay không, độ trễ AI và token tiêu thụ.
   - `ai_error`: Hiển thị cảnh báo nhẹ/trạng thái fallback khi chưa có key hoặc mất kết nối Gemini.
   - `guardrails_applied`: Danh sách log các lần Guardrail chỉnh sửa câu trả lời của AI.
-  - `local_risk`: Hiển thị điểm rủi ro `risk_score` (0–100), `risk_level`, tổ hợp bệnh lý `patterns`, bất thường `z_anomalies` và dự báo `insights`.
+  - `local_anomaly` hiển thị `anomaly_score` (0–100), `attention_level`, tổ hợp số đo `patterns`, độ lệch `z_anomalies` và dự báo xu hướng `insights`.
