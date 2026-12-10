@@ -143,8 +143,9 @@ Khi xử lý một lượt đo qua `VitalAlertPipeline.evaluate()` và `AlertMan
 | `health_check` | `object` | Mức cảnh báo từ Lớp 1 và thông báo dựng từ các số đo. |
 | `gemini_note` | `string` (tùy chọn) | Các số đo được Gemini chọn và máy chủ dựng lại từ Lớp 1. |
 | `gemini_suggested_severity` | `string` (tùy chọn) | Mức cao hơn do Gemini đề xuất để điều dưỡng xem lại. |
-| `engine` | `string` | Engine thực tế đã chạy: `"rules_only"`, `"local_ai"`, `"local_ai_fallback"`, hoặc `"gemini+guardrails"`. |
+| `engine` | `string` | Engine thực tế đã chạy: `"rules_only"`, `"local_ai"`, `"local_ai_gemini_disabled"`, `"local_ai_fallback"` hoặc `"gemini+guardrails"`. |
 | `model` | `string \| null` | Tên model Gemini (VD: `"gemini-4-hydrogen"`) hoặc `null`. |
+| `ai_pending` | `true` (tùy chọn) | Lượt đo và ticket đã lưu trong khi máy chủ chờ kết quả Gemini. |
 | `ai_called` | `boolean` | `true` nếu đã gọi Gemini API thành công. |
 | `ai_error` | `string \| null` | Thông báo lỗi hoặc lý do fallback (nếu có). |
 | `guardrails_applied` | `string[]` | Danh sách quy tắc guardrail đã can thiệp (nếu có). |
@@ -171,6 +172,7 @@ Khi xử lý một lượt đo qua `VitalAlertPipeline.evaluate()` và `AlertMan
 }
 ```
 - `overall_severity`: `"NORMAL"` | `"WARNING"` | `"CRITICAL"` | `"UNKNOWN_THRESHOLD"`.
+- `data_issues` (tùy chọn) liệt kê `metric_name`, `label` và `kind` (`missing`, `invalid` hoặc `unknown_threshold`).
 
 #### Chi tiết `local_anomaly`
 
@@ -225,6 +227,7 @@ Mỗi phần tử trong mảng `findings`:
 | `patient_id` | `string` | Mã bệnh nhân. |
 | `room` | `string \| null` | Phòng/giường bệnh. |
 | `reading_id` | `string` | Mã lượt đo gây ra cảnh báo. |
+| `device_id` | `string \| null` (tùy chọn) | Mã thiết bị của lượt đo. |
 | `severity` | `string` | `"WARNING"` hoặc `"CRITICAL"`. |
 | `anomaly_score` | `number` | Điểm bất thường `0–100`. |
 | `status` | `string` | `NEW` → `UNDER_REVIEW` → `IN_PROGRESS` → `RESOLVED` → `CLOSED`. |
@@ -268,8 +271,8 @@ Luồng đánh giá và hậu kiểm nằm trong `server/pipeline.ts`.
 
 - **Lớp 1 (`rules_only`)**: Nếu tất cả chỉ số đều bình thường (`rule_result.any_trigger === false`), hệ thống **không** gọi Gemini để tiết kiệm chi phí và độ trễ; `engine = "rules_only"`.
 - **Lớp 2 (`local_ai`)** tính `local_anomaly` từ ngưỡng, tổ hợp số đo và độ lệch so với các lượt trước.
-- **Lớp 3 (`gemini+guardrails`)** chỉ áp dụng cho số đo mô phỏng do máy chủ tạo độc lập hoặc phát lại từ dữ liệu mẫu. Mỗi lần khởi động, Gemini mặc định tắt. Yêu cầu còn cần lớp 1 ghi nhận dấu hiệu cần xem xét và máy chủ có `GEMINI_API_KEY` hoặc `GOOGLE_API_KEY`.
-- **Fallback (`local_ai_fallback`)** dùng kết quả tại chỗ khi Gemini lỗi, thiếu API key hoặc quá thời gian chờ 18 giây. Cảnh báo `CRITICAL` được tạo từ Lớp 1 trước khi Gemini bổ sung ghi chú.
+- **Lớp 3 (`gemini+guardrails`)** chỉ áp dụng cho số đo mô phỏng độc lập hoặc dữ liệu mẫu phát lại đã tạo ticket. Ticket `WARNING` và `CRITICAL` được lưu trước khi máy chủ gửi yêu cầu Gemini ở nền. Gemini mặc định tắt khi khởi động.
+- **Fallback (`local_ai_fallback`)** dùng kết quả tại chỗ khi Gemini lỗi, thiếu API key hoặc quá thời gian chờ 18 giây. Máy chủ bỏ phản hồi đến sau timeout. Trường hợp tắt chủ động dùng `local_ai_gemini_disabled`.
 
 ### 5.2. Giới hạn quyền riêng tư của tích hợp Gemini
 
@@ -287,7 +290,7 @@ Số đo sinh tồn và bệnh sử là dữ liệu nhạy cảm. Bỏ tên và 
 
 Gemini trả JSON gồm `overall_severity` (mức đề xuất) và `highlight_metric_names` (tối đa ba mã chỉ số cần chú ý). Prompt giới hạn phản hồi ở dữ liệu đo và cấm chẩn đoán, suy đoán nguyên nhân, chấm điểm nguy cơ y khoa, đề xuất thuốc hoặc hướng xử trí.
 
-`applyGuardrails()` đối chiếu mã chỉ số với kết quả Lớp 1, bỏ mã không hợp lệ và bỏ văn bản tự do. Máy chủ dựng `gemini_note` từ nhãn và giá trị đã đo. Lớp 1 quyết định mức cảnh báo và tuyến leo thang. Dashboard hiển thị mức cao hơn do Gemini đưa ra dưới dạng gợi ý để điều dưỡng xem lại.
+`applyGuardrails()` đối chiếu mã chỉ số với kết quả Lớp 1. Máy chủ bỏ phần bổ sung AI khi phản hồi sai schema hoặc có trường văn bản tự do, và dựng `gemini_note` từ nhãn và giá trị đã đo khi phản hồi hợp lệ. Lớp 1 quyết định mức cảnh báo, tuyến leo thang, danh sách chỉ số và thông báo gốc. Dashboard hiển thị ghi chú và mức đề xuất cao hơn của Gemini để điều dưỡng xem lại.
 
 ### 5.4. Các trường AI cần hiển thị trên Web Dashboard
 

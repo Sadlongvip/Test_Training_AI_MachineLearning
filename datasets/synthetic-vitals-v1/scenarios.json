@@ -1,0 +1,64 @@
+{
+  "dataset_version": 1,
+  "seed": 20261210,
+  "prng": "mulberry32",
+  "start_timestamp": "2026-12-01T00:00:00.000Z",
+  "resident_count": 32,
+  "interval_minutes": 15,
+  "readings_per_resident": 672,
+  "local_utc_offset_minutes": 420,
+  "initial_normal_readings": 32,
+  "block_readings": 40,
+  "block_margin_readings": 4,
+  "expected_rows": 21504,
+  "expected_label_rows": {
+    "NORMAL": 19392,
+    "HEALTH_PATTERN_ANOMALY": 1472,
+    "DATA_QUALITY_ANOMALY": 640
+  },
+  "baseline": {
+    "reversion": 0.35,
+    "sleep_hours": [[0, 6], [22, 24]],
+    "activity_hours": [[7, 9], [16, 18]],
+    "metrics": {
+      "heart_rate_bpm": { "center": 76, "resident_spread": 5, "jitter": 1.5, "sleep_shift": -3, "activity_shift": 4, "decimals": 0 },
+      "spo2_percent": { "center": 97, "resident_spread": 0.7, "jitter": 0.35, "sleep_shift": -0.3, "activity_shift": 0, "decimals": 0 },
+      "systolic_bp_mmhg": { "center": 120, "resident_spread": 6, "jitter": 1.8, "sleep_shift": -3, "activity_shift": 3, "decimals": 0 },
+      "diastolic_bp_mmhg": { "center": 78, "resident_spread": 4, "jitter": 1.2, "sleep_shift": -2, "activity_shift": 2, "decimals": 0 },
+      "temperature_c": { "center": 36.7, "resident_spread": 0.15, "jitter": 0.05, "sleep_shift": -0.15, "activity_shift": 0.1, "decimals": 1 }
+    }
+  },
+  "scenarios": {
+    "daily_variation": {
+      "label": "NORMAL", "expected_rows": 19392
+    },
+    "heart_rate_spike": {
+      "label": "HEALTH_PATTERN_ANOMALY", "episodes_per_resident": 2, "readings_per_episode": 3, "expected_rows": 192,
+      "heart_rate_delta_bpm": 32
+    },
+    "systolic_drift": {
+      "label": "HEALTH_PATTERN_ANOMALY", "episodes_per_resident": 2, "readings_per_episode": 12, "expected_rows": 768,
+      "systolic_delta_mmhg_per_reading": -1
+    },
+    "joint_vital_shift": {
+      "label": "HEALTH_PATTERN_ANOMALY", "episodes_per_resident": 2, "readings_per_episode": 8, "expected_rows": 512,
+      "heart_rate_delta_bpm": 8, "spo2_delta_percentage_points": -2, "systolic_delta_mmhg": -7
+    },
+    "sensor_noise_spike": {
+      "label": "DATA_QUALITY_ANOMALY", "episodes_per_resident": 4, "readings_per_episode": 1, "expected_rows": 128,
+      "heart_rate_delta_bpm": 60
+    },
+    "sensor_freeze": {
+      "label": "DATA_QUALITY_ANOMALY", "episodes_per_resident": 2, "readings_per_episode": 4, "expected_rows": 256,
+      "metrics": ["heart_rate_bpm", "spo2_percent"]
+    },
+    "missing_spo2": {
+      "label": "DATA_QUALITY_ANOMALY", "episodes_per_resident": 2, "readings_per_episode": 3, "expected_rows": 192,
+      "metric": "spo2_percent", "csv_value": ""
+    },
+    "invalid_temperature": {
+      "label": "DATA_QUALITY_ANOMALY", "episodes_per_resident": 2, "readings_per_episode": 1, "expected_rows": 64,
+      "metric": "temperature_c", "csv_value": "ERR"
+    }
+  }
+}

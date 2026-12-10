@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Play, RefreshCw, Send } from 'lucide-react';
 import { ANOMALY_SCORE_DESCRIPTION } from '../types/clinical.ts';
 import type { AlertTicket, Evaluation, InputReading, Patient } from '../types/clinical.ts';
-import { engineLabel, severityLabel, severityTextColor } from '../utils/formatters.ts';
+import { engineLabel, healthCheckSeverityLabel, isHealthCheckIncomplete, severityTextColor } from '../utils/formatters.ts';
 import { GeminiSeveritySuggestion } from './GeminiSeveritySuggestion.tsx';
 
 interface IoTSimulatorViewProps {
@@ -374,8 +374,11 @@ export function IoTSimulatorView({
             Kết quả Pipeline 3 lớp (Evaluation Output)
           </h3>
           {lastResult && (
-            <span className={`text-xs font-semibold ${severityTextColor(lastResult.evaluation.health_check.overall_severity)}`}>
-              {severityLabel(lastResult.evaluation.health_check.overall_severity)}
+            <span className={`text-xs font-semibold ${severityTextColor(
+              isHealthCheckIncomplete(lastResult.evaluation.health_check)
+                ? 'UNKNOWN_THRESHOLD' : lastResult.evaluation.health_check.overall_severity
+            )}`}>
+              {healthCheckSeverityLabel(lastResult.evaluation.health_check)}
             </span>
           )}
         </div>
@@ -398,7 +401,7 @@ export function IoTSimulatorView({
                 {lastResult.evaluation.health_check.caregiver_message}
               </p>
               <GeminiSeveritySuggestion severity={lastResult.evaluation.gemini_suggested_severity} />
-              {lastResult.evaluation.gemini_note && <p>{lastResult.evaluation.gemini_note}</p>}
+              {lastResult.evaluation.gemini_note && <p><strong>AI – cần điều dưỡng xem lại</strong> · {lastResult.evaluation.gemini_note}</p>}
               <p className="text-slate-500">{ANOMALY_SCORE_DESCRIPTION}</p>
               {lastResult.alertTicket && (
                 <p className="text-teal-800 font-mono-tabular">

@@ -27,10 +27,9 @@ function parseReading(topic: string, payload: Buffer): InputReading | undefined 
       !Number.isSafeInteger(body.reading_seq) || body.reading_seq < 0 ||
       !body.metrics || typeof body.metrics !== 'object' || Array.isArray(body.metrics)) return undefined;
 
-  const metrics: Record<string, number> = {};
+  const metrics: Record<string, unknown> = {};
   for (const key of METRICS) {
-    const value = body.metrics[key];
-    if (typeof value === 'number' && Number.isFinite(value)) metrics[key] = value;
+    if (Object.hasOwn(body.metrics, key)) metrics[key] = body.metrics[key];
   }
   if (Object.keys(metrics).length === 0) return undefined;
 

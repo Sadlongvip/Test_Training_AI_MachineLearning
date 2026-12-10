@@ -180,7 +180,7 @@ export function AlertQueueView({
                     <GeminiSeveritySuggestion severity={ticket.gemini_suggested_severity} />
                     {ticket.gemini_note && (
                       <p className="text-sm text-slate-600 leading-relaxed">
-                        <strong>Ghi chú Gemini</strong> · {ticket.gemini_note}
+                        <strong>AI – cần điều dưỡng xem lại</strong> · {ticket.gemini_note}
                       </p>
                     )}
                   </div>

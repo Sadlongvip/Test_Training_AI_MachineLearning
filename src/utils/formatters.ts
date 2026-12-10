@@ -1,5 +1,6 @@
 import type {
   EngineType,
+  HealthCheck,
   AttentionLevel,
   SeverityLevel,
 } from '../types/clinical.ts';
@@ -61,6 +62,16 @@ export function severityTextColor(severity: SeverityLevel): string {
   }
 }
 
+export function healthCheckSeverityLabel(check: HealthCheck): string {
+  return isHealthCheckIncomplete(check)
+    ? 'Dữ liệu chưa đầy đủ'
+    : severityLabel(check.overall_severity);
+}
+
+export function isHealthCheckIncomplete(check: HealthCheck): boolean {
+  return Boolean(check.data_issues?.length) && !check.is_exceeded;
+}
+
 export function severitySurfaceStyle(severity: SeverityLevel): string {
   switch (severity) {
     case 'CRITICAL':
@@ -91,6 +102,8 @@ export function engineLabel(engine: EngineType): string {
       return 'Gemini Cloud + Guardrails';
     case 'local_ai_fallback':
       return 'Local AI (Fallback)';
+    case 'local_ai_gemini_disabled':
+      return 'Không dùng AI Gemini · đã tắt';
     case 'local_ai':
       return 'Local AI Scoring';
     default:
